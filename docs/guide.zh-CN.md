@@ -4,40 +4,37 @@
 
 在浏览器里拆开拓竹 A、P、X、H 系列的 14 款打印机，或跟着一个喷嘴观察从预热到收尾的过程。打印机、供料系统和内置打印件均按毫米用代码建模，切片、传动、送丝和挤出共用可回退的时间轴。所有运算在本机进行，无需拓竹账号，不连接打印机。
 
-## 运行
+## 在线体验
 
-使用带硬件加速和 WebGL 2 的现代浏览器，以及 Node.js 22 或 24。项目在 Node.js 23.5.0 和本机 Chrome 中做过验证。
+使用支持 WebGL 2 并开启硬件加速的浏览器，打开 [A1 与 AMS lite](https://cellinlab.github.io/bambu-print-lab/) 或 [H3C 与 AMS 3H](https://cellinlab.github.io/bambu-print-lab/?machine=h3c)。默认先看成品，点播放从预热开始。右上角可切换机型、打开操作说明和全屏模式。切换机型会重载页面。通过「全部机型」选择时，会尽量保留当前内置样件。
 
-```sh
-npm ci
-npm run dev -- --port 5191
-```
+也可以直接打开 [H2C 爆炸图](https://cellinlab.github.io/bambu-print-lab/?machine=h2c&model=koi&view=exploded)、[X1 Carbon 的微型激光雷达](https://cellinlab.github.io/bambu-print-lab/?machine=x1c&model=cube&view=exploded&part=core-head-optics)或 [H2S 开门视角](https://cellinlab.github.io/bambu-print-lab/?machine=h2s&model=vase-wide&view=cabinet)。要恢复打印，先从「部件拆解」切回「打印仿真」。
 
-本地启动后打开 [A1 与 AMS lite](http://127.0.0.1:5191/) 或 [H3C 与 AMS 3H](http://127.0.0.1:5191/?machine=h3c)。首次进入显示成品预览，点播放从预热开始。右上角可切换机型、打开操作说明和全屏模式。切换机型会重载页面。通过「全部机型」选择时，会尽量保留当前内置样件。
+需要本地运行时，参看[本地运行说明](../README.zh-CN.md#本地运行)。下面的演示链接可保留从 `?` 开始的参数，改用本地地址 `http://127.0.0.1:5191/`。
 
 ## 直接观察一次切换
 
-[P3C 粉色换黄色](http://127.0.0.1:5191/?machine=p3c&model=handoff&cycle=1)从机内左侧看旧头停靠、空车横移、取头和回程。[逐帧对照说明](fleet-comparison.md)收录全部 14 款机型的片源、对齐点、拆装记录和复算方法。
+[P3C 粉色换黄色](https://cellinlab.github.io/bambu-print-lab/?machine=p3c&model=handoff&cycle=1)从机内左侧看旧头停靠、空车横移、取头和回程。[逐帧对照说明](fleet-comparison.md)收录全部 14 款机型的片源、对齐点、拆装记录和复算方法。
 
-[普通多色小船](http://127.0.0.1:5191/?machine=p3c&model=benchy)会在最后一次换头前间歇垫高擦料塔，同层切换后只让接手的头去稳压。可对比[跳过稀疏塔层](http://127.0.0.1:5191/?machine=p3c&model=benchy&tower=compact&cycle=1)和[普通单色](http://127.0.0.1:5191/?machine=p3c&model=benchy-mono)。[塔访问明细](p3-video.md)区分了垫高塔身、稳压、机后机械擦嘴和冲刷排废。
+[普通多色小船](https://cellinlab.github.io/bambu-print-lab/?machine=p3c&model=benchy)会在最后一次换头前间歇垫高擦料塔，同层切换后只让接手的头去稳压。可对比[跳过稀疏塔层](https://cellinlab.github.io/bambu-print-lab/?machine=p3c&model=benchy&tower=compact&cycle=1)和[普通单色](https://cellinlab.github.io/bambu-print-lab/?machine=p3c&model=benchy-mono)。[塔访问明细](p3-video.md)区分了垫高塔身、稳压、机后机械擦嘴和冲刷排废。
 
-[H3C 机内 6 → 2 换头](http://127.0.0.1:5191/?machine=h3c&model=handoff&cycle=1)会从停印前 0.22 秒开始以 1× 播放。要核对实际的进退与停留，参看[实拍对照说明及逐帧表](h3-comparison.md)。
+[H3C 机内 6 → 2 换头](https://cellinlab.github.io/bambu-print-lab/?machine=h3c&model=handoff&cycle=1)会从停印前 0.22 秒开始以 1× 播放。要核对实际的进退与停留，参看[实拍对照说明及逐帧表](h3-comparison.md)。
 
 播放中点进度条上方的「下一次换头」或按 N。数字下拉栏可按序号、时间、层数及新旧料号选择节点。单次任务可重播，左右按钮会循环。单色任务没有材料切换节点。右侧「全部」还可定位到某个动作，播放中会继续播放，暂停时则停在选中的位置。
 
 | 系列 | 可选机型 | 观察重点 |
 | --- | --- | --- |
-| A | [A1](http://127.0.0.1:5191/?machine=a1)、[A1 mini](http://127.0.0.1:5191/?machine=a1mini)、[A2L](http://127.0.0.1:5191/?machine=a2l) | [动床、单柱与双柱](a-series.md)、AMS lite、冲刷和甩料 |
-| P | [P1P](http://127.0.0.1:5191/?machine=p1p)、[P1S](http://127.0.0.1:5191/?machine=p1s)、[P2S](http://127.0.0.1:5191/?machine=p2s)、[P3C](http://127.0.0.1:5191/?machine=p3c&cycle=1) | 单嘴后槽排废、[P3C 选配七头快换](p3-frame.md)及 [AMS 3P 手动穿丝后的供料](p3-ams.md) |
-| X | [X1 Carbon](http://127.0.0.1:5191/?machine=x1c)、[X1E](http://127.0.0.1:5191/?machine=x1e)、[X2D](http://127.0.0.1:5191/?machine=x2d&model=support-interface&cycle=1) | [CoreXY、腔体与双喷嘴](core-series.md)、[AMS 与外接料盘](box-ams.md) |
-| H | [H2S](http://127.0.0.1:5191/?machine=h2s)、[H2D](http://127.0.0.1:5191/?machine=h2d)、[H2C](http://127.0.0.1:5191/?machine=h2c)、[H3C](http://127.0.0.1:5191/?machine=h3c) | [H2 系列三种供料方案与感应热端架](h2-series.md)、H3C 整头快换和独立预热 |
+| A | [A1](https://cellinlab.github.io/bambu-print-lab/?machine=a1)、[A1 mini](https://cellinlab.github.io/bambu-print-lab/?machine=a1mini)、[A2L](https://cellinlab.github.io/bambu-print-lab/?machine=a2l) | [动床、单柱与双柱](a-series.md)、AMS lite、冲刷和甩料 |
+| P | [P1P](https://cellinlab.github.io/bambu-print-lab/?machine=p1p)、[P1S](https://cellinlab.github.io/bambu-print-lab/?machine=p1s)、[P2S](https://cellinlab.github.io/bambu-print-lab/?machine=p2s)、[P3C](https://cellinlab.github.io/bambu-print-lab/?machine=p3c&cycle=1) | 单嘴后槽排废、[P3C 选配七头快换](p3-frame.md)及 [AMS 3P 手动穿丝后的供料](p3-ams.md) |
+| X | [X1 Carbon](https://cellinlab.github.io/bambu-print-lab/?machine=x1c)、[X1E](https://cellinlab.github.io/bambu-print-lab/?machine=x1e)、[X2D](https://cellinlab.github.io/bambu-print-lab/?machine=x2d&model=support-interface&cycle=1) | [CoreXY、腔体与双喷嘴](core-series.md)、[AMS 与外接料盘](box-ams.md) |
+| H | [H2S](https://cellinlab.github.io/bambu-print-lab/?machine=h2s)、[H2D](https://cellinlab.github.io/bambu-print-lab/?machine=h2d)、[H2C](https://cellinlab.github.io/bambu-print-lab/?machine=h2c)、[H3C](https://cellinlab.github.io/bambu-print-lab/?machine=h3c) | [H2 系列三种供料方案与感应热端架](h2-series.md)、H3C 整头快换和独立预热 |
 
 ## 推荐观察顺序
 
 | 想看什么 | 操作 |
 | --- | --- |
-| 断料后同料续打 | 选择 [A1 mini 连接架](http://127.0.0.1:5191/?machine=a1mini&model=refill&cycle=1)。点「排尽尾料」「备料送入」「甩料续打」查看末段。两卷同色，在同一层同一点继续。 |
-| 双喷嘴与热端交接 | [X2D 双嘴接力](http://127.0.0.1:5191/?machine=x2d&model=support-interface&tower=off&cycle=1)可看前后两段擦拭。[H2C 的第九次切换](http://127.0.0.1:5191/?machine=h2c&model=koi&cycle=9)可看右侧 2 → 4 号热端。 |
+| 断料后同料续打 | 选择 [A1 mini 连接架](https://cellinlab.github.io/bambu-print-lab/?machine=a1mini&model=refill&cycle=1)。点「排尽尾料」「备料送入」「甩料续打」查看末段。两卷同色，在同一层同一点继续。 |
+| 双喷嘴与热端交接 | [X2D 双嘴接力](https://cellinlab.github.io/bambu-print-lab/?machine=x2d&model=support-interface&tower=off&cycle=1)可看前后两段擦拭。[H2C 的第九次切换](https://cellinlab.github.io/bambu-print-lab/?machine=h2c&model=koi&cycle=9)可看右侧 2 → 4 号热端。 |
 | A1 完整换料 | 选择多色小船，点击「换料」再按播放。自动跟拍会在切料挡块、AMS lite、甩料器、擦料塔与模型之间切换。 |
 | 废丝变色与离槽 | 点击「冲刷排废」看喷嘴下的卷丝和实时体积。从「关键步骤 → 全部」进入「熔融换色」「甩料传动」「废料落点」。甩料传动以 0.05× 慢放，移除上盖以便观察弹簧、齿条和双层齿轮。 |
 | 单色何时用塔 | 选择单色 Benchy。常规打印有板边引料线，A1 另有开机排废。打开「工艺设置 → 平滑延时摄影」，应用后可看到摄影停靠和擦料塔路径。这里只模拟停靠，不录制延时视频。 |
@@ -53,7 +50,7 @@ npm run dev -- --port 5191
 
 ## 模型和切片
 
-- 内置多色和单色 Benchy、XYZ 校准方块、螺旋花瓶、围巾企鹅、桥接测试。另有配合间隙规、悬垂角度、双塔回抽、海岬灯塔、山海落日浮雕和两种悬臂支撑。新增[六格零件盒](http://127.0.0.1:5191/?machine=x1e&model=six-tray)、[综合校准台](http://127.0.0.1:5191/?machine=x1e&model=gauge)和[宽腹螺旋花瓶](http://127.0.0.1:5191/?machine=h2s&model=vase-wide)。P3C 提供七色刻度环和粉黄换头对照片，H2C 和 H3C 提供八色锦鲤，H3C 另有九色刻度环及 6 → 2 对照样件。模型由参数化截面生成。小船按公开尺寸重新绘制，曲面和细节有差异。
+- 内置多色和单色 Benchy、XYZ 校准方块、螺旋花瓶、围巾企鹅、桥接测试。另有配合间隙规、悬垂角度、双塔回抽、海岬灯塔、山海落日浮雕和两种悬臂支撑。新增[六格零件盒](https://cellinlab.github.io/bambu-print-lab/?machine=x1e&model=six-tray)、[综合校准台](https://cellinlab.github.io/bambu-print-lab/?machine=x1e&model=gauge)和[宽腹螺旋花瓶](https://cellinlab.github.io/bambu-print-lab/?machine=h2s&model=vase-wide)。P3C 提供七色刻度环和粉黄换头对照片，H2C 和 H3C 提供八色锦鲤，H3C 另有九色刻度环及 6 → 2 对照样件。模型由参数化截面生成。小船按公开尺寸重新绘制，曲面和细节有差异。
 - STL 支持二进制及 ASCII，按毫米和 Z 向上读取。文件留在浏览器内。导入模型居中放置，最长边超过 100 mm 时会等比缩小，当前按单色切片。
 - 为限制浏览器内存，STL 上限 16 MiB、26 万个三角形。切片还有截面和路径复杂度限制。网格需闭合，不自动修复或生成支撑。切片失败后保留原任务。
 - 0.4 mm 喷嘴，0.42 mm 标称线宽，层高可选 0.12、0.16、0.20、0.24、0.28 mm。采用双壁、上下实心层和约 15% 交错填充。修改模型、层高或单色模式会重新切片。
