@@ -1,3 +1,4 @@
+import {makeWiper} from './wiper'
 import * as THREE from 'three'
 import { box, cyl, group, label, mat, part } from './kit'
 import { makeBase, makeBed } from './chassis-base'
@@ -9,7 +10,6 @@ import {
   glass,
   loom,
   rail,
-  rubber,
   shade,
   shell,
   slab,
@@ -103,7 +103,8 @@ function makeGantry(root: THREE.Group) {
     [0, 0, 0],
     [0, 0, -109]
   )
-  box(gantry, [283, 14, 37], [0, 10, -76], trim, 2.4)
+  box(gantry, [283, 2, 37], [0, 15.6, -76], rail, .58)
+  for(const z of [-59,-93])box(gantry,[283,11,2],[0,9,z],steel,.6)
   const rods: THREE.Group[] = []
   for (const s of [-1, 1]) {
     const side = s === -1 ? 'left' : 'right'
@@ -183,9 +184,11 @@ function makeRail(beam: THREE.Group) {
     box(slider, [23, 27, 3], [s * 4, 0, -13], rail, 0.9)
     box(slider, [12, 23, 14], [s * 10, 0, -7], trim, 0.9)
     cyl(slider, 6.7, 25, [s * 15, 0, -7], amber)
+    box(slider,[28,24,3],[0,0,-14.15],rail,.75)
+    fastener(slider,[-s*10,0,-15.7],'z',2.1,true)
     for (const y of [-8, 8]) {
-      cyl(slider, 2.35, 1, [-s * 3, y, -16], shade, 'z')
-      fastener(slider, [-s * 3, y, -16.2], 'z', 1.85, true)
+      cyl(slider, 2.35, 1, [s * 9, y, -16], shade, 'z')
+      fastener(slider, [s * 9, y, -16.2], 'z', 1.85, true)
     }
   }
   const guide = part(
@@ -275,50 +278,13 @@ function makeCamera(beam: THREE.Group) {
   return cover
 }
 
-function makeWiper(x: THREE.Group) {
-  const wiper = part(
-    x,
-    'wiper',
-    '甩料器',
-    '喷嘴到达横梁左端排出残料，摆臂扫过喷嘴下方，将冷却的废料甩向左侧。',
-    [-176.2, -48, 43],
-    [-91, 2, 3]
-  )
-  box(wiper, [13, 6, 18], [-30, 32, -43], trim, 1.4)
-  box(wiper, [12, 42, 9], [-30, 12, -34], trim, 1.4).rotation.x = -0.49
-  box(wiper, [14, 14, 26], [-30, -6, -23], trim, 4.9)
-  box(wiper, [35, 14, 23], [-6, -6, -23], trim, 1.3)
-  box(wiper, [29, 10, 2], [-4, -6, -11.5], edge, 0.5)
-  box(wiper, [20, 1.2, 2], [0, 1.1, -17], edge, 0.4)
-  cyl(wiper, 3.5, 9, [-18, 4, -28], trim)
-  fastener(wiper, [-21, -4, -10], 'z', 1.9)
-  const flap = part(
-    wiper,
-    'wiper-flap',
-    '弹簧刮片与集料托',
-    '承接清洗时产生的卷曲残料，随甩料动作转动。',
-    [-13, -4, -12],
-    [0, 0, 45]
-  )
-  const pivot = group(flap)
-  box(pivot, [24, 1.1, 21], [12, -0.46, 11.5], edge, 0.45)
-  box(pivot, [24, 9.6, 1.6], [12, -2, 22.6], rubber, 0.62)
-  box(pivot, [1.4, 9, 22], [0.45, -0.5, 11], rubber, 0.45)
-  label(pivot, '⚠', [4, -2, 23.5], 6, 6, '#d8d9da')
-  label(pivot, 'KEEP CLEAR OF', [15.5, -0.6, 23.5], 15, 2.3, '#d8d9da')
-  label(pivot, 'MOVING PARTS', [15.5, -3.2, 23.5], 15, 2.3, '#d8d9da')
-  cyl(pivot, 1.65, 12, [0.5, 0, 1], steel)
-  fastener(pivot, [0.5, 6, 1], 'y', 1.75)
-  return pivot
-}
-
 export function createChassis(root: THREE.Group) {
-  const { display, io, moveY } = makeBase(root)
-  const { bed, heat } = makeBed(root)
+  const { display, io, moveY, moveZ } = makeBase(root)
+  const { bed, heat, moveBed } = makeBed(root)
   const rods = makeGantry(root)
   const beam = group(root, [0, 76, 0])
   const { x, moveX } = makeRail(beam)
-  const pivot = makeWiper(x)
+  const wiper = makeWiper(x)
   const cover = makeCamera(beam)
   const cable = part(
     root,
@@ -371,8 +337,10 @@ export function createChassis(root: THREE.Group) {
     display(nozzle, bedTemp, progress)
     moveX(printX)
     moveY(bed.position.z)
+    moveBed(printX, printZ)
+    moveZ(printZ)
     for (const rod of rods) rod.rotation.y = (-printZ * Math.PI) / 4
-    pivot.rotation.y = -wipe * 1.19
+    wiper.update(wipe)
     // Include the explosion offsets so cables stay attached when assemblies separate.
     const explode = x.position.z + 43
     if (last.x !== bed.position.z || last.z !== explode) {
@@ -408,5 +376,5 @@ export function createChassis(root: THREE.Group) {
     last.set(bed.position.z, beam.position.y, explode)
   }
   update(0, 22, 22, 0, 0, 0)
-  return { beam, bed, update }
+  return { beam, bed, update, wiper }
 }

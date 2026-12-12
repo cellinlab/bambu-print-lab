@@ -1,38 +1,104 @@
-# 仿真方法与校核依据
+# A1 与 H3C 的仿真方法和校核依据
 
-资料核对日期为 2026-12-12。几何和动作按本项目的毫米坐标系重建。下列资料用于确定尺度、零件关系与动作顺序，未在应用内分发产品照片或打印配置。
+**1× 播放表示每秒推进一秒模拟时间。** 两台机器共用切片器，各自生成运动时间轴。A1 用 AMS lite 把多路耗材送进同一个喷嘴，旧料需要冲刷排出。H3C 将整支已装料的打印头停回架上，再取下一支。比较两者时，可固定模型、层高、分色和擦料塔选项，再分别看换色次数、排废量、塔用料和用时。
 
-## 依据和适用范围
+## 坐标和传动
 
-| 资料 | 采用信息 | 限制 |
+本文用毫米。打印坐标以打印板中心为原点，X 向右、Y 向后、Z 向上。三维场景用世界 Y 表示高度，世界 Z 朝向机身正面。下表中的 `(x, y, z)` 为规划器坐标，适用于正常装配、打印头已接合的状态。
+
+| 量 | A1 + AMS lite | H3C + AMS 3H |
 | --- | --- | --- |
-| [拓竹 A1 Combo 快速入门指南，中文，第 30 页](https://cdn1.bambulab.com/documentation/quick-start-b5f1a684f77/A1-%E5%8D%95%E6%9C%BA-%E5%A5%97%E8%A3%85%E5%BF%AB%E9%80%9F%E5%85%A5%E9%97%A8V0%28%E4%B8%AD%E6%96%87%29.pdf#page=30) 和 [英文版](https://cdn1.bambulab.com/documentation/quick-start-f507128172bdf/Quick%20start%20guide%20-%20A1%20combo-EN.pdf#page=30) | 256 × 256 × 256 mm 成型空间，0.4 mm 喷嘴，1.75 mm 线料，最大标称工具头速度 500 mm/s，3.5 英寸 320 × 240 显示屏 | 两版表格分别列出 465 和 385 mm 宽度。两者都列出 410 mm 深度、430 mm 高度。采用 430 mm 框架高度，框架宽度约 380 mm，横梁两端外伸。没有把不同宽度强行当作同一测量基准。 |
-| [A1 正面](https://wiki.bambulab.com/a1/a1_%287%29.png)、[侧后方](https://wiki.bambulab.com/glossary/a1_glossary_side_view.jpg)、[工具头](https://wiki.bambulab.com/glossary/a1_series_glossary_-_toolhead.jpg)、[X 轴](https://wiki.bambulab.com/a1/maintenance/printer/x_axis.jpg)、[甩料器](https://wiki.bambulab.com/a1m/replace-purge-wiper/a1_purge_wiper.jpg) | 门架、运动件、清洁机构、显示面板、线束和耗材接口关系 | 不能据此外推完整内部 CAD、螺纹规格、线束长度或制造装配顺序。 |
-| [Bambu Studio A1 0.4 配置](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle.json)、[起始模板](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle%20template%20machine_start_gcode.json)、[换料模板](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle%20template%20change_filament_gcode.json)、[结束模板](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle%20template%20machine_end_gcode.json) | 归零、擦嘴、调平、切料、冲刷和停靠顺序。换料起始的右端 X267，左侧往返 X−48.2 到 X−38.2，换色抬升 3 mm | 核对时，换料模板标注 2025-10-31，起始和结束模板标注 2026-05-13。链接指向可变化的 master。只参考了部分动作，固件指令没有逐条执行。 |
-| [AMS lite 结构参考](https://csm.bblcdn.com/hub/0f7d57180a9b462d9c2bf4fa8aeb5958.pdf#page=48)、[Combo 整机照片](https://3d.nice-cdn.com/upload/image/product/large/default/47083_59cd2505.768x768.png) | 四卷装载，前低后高，四根 PTFE 管接入工具头 | 摆放角度、料卷充填程度、管路走向随环境变化。 |
-| [#3DBenchy 测量图](https://www.3dbenchy.com/dimensions/) | 60 × 31 × 48 mm 船体包络、烟囱、驾驶舱与测试特征 | 曲面、刻字、窗框、分色等未逐项还原原作网格。 |
+| 标称成型空间 | 256 × 256 × 256 | 330 × 320 × 325 |
+| 运动关系 | 工具头沿 X 横移，热床前后移动，两侧丝杆带动横梁升降 | CoreXY 带动工具头在水平面上运动，丝杆驱动热床升降，光杆导向 |
+| 喷嘴世界位置 | `(x, 76 + z, 0)` | `(x, 385, −y)` |
+| 打印板中心世界位置 | `(0, 76, y)` | `(0, 385 − z, 0)` |
+| 供料 | 四路 1.75 mm | 九路，8 号位按 2.85 mm TPU 旁路，其余按 1.75 mm |
+| 擦料塔中心，打印坐标 | `(−84, 84)` | `(110, −110)` |
 
-## 空间与运动
+已打印的线段跟随打印板。当前层高为 h 时，线段中心在板上局部坐标为 `(x, z − h/2, −y)`，所以正在铺设的线段末端位于喷嘴正下方。A1 的接料槽随横梁升降，离槽的废料在世界坐标中运动。H3C 的停靠架位于前门上方，升降时已取出的打印头单独跟随抓手。位置变换见 [场景装配](../src/studio.ts) 和 [挤出线绘制](../src/sim/plastic.ts)。
 
-世界 Y 向上，世界 Z 指向观察者。规划器的 XY 在打印板上，原点位于板中心。屏幕读数将 XY 加 128 mm，转换为左前角原点。打印板表面高度设为 76 mm。对打印坐标 (x, y, z)，喷嘴世界位置为 (x, 76 + z, 0)，挤出线在打印板上的局部位置为 (x, z − h/2, −y)。床体沿世界 Z 移动 y，线段终点因此始终在喷嘴正下方。废料脱离机器后继续在世界坐标运动。
+## 从模型到运动时间轴
 
-运动规划先由相邻线段方向变化限制接缝速度，再反向计算制动距离，正向约束起步加速。短段使用三角速度曲线，较长段包含匀速区。默认空移 300 mm/s，Z 轴上限 25 mm/s，首层 35 mm/s，壁线 85 mm/s，表面 100 mm/s，稀疏填充 145 mm/s，挤出体积流量上限 18 mm³/s。带轮、丝杆、挤出轮和料卷由位移或送丝量驱动。未实现闭环传感反馈、输入整形、皮带弹性或碰撞求解。
+1. [内置模型](../src/sim/models.ts) 按参数化截面生成。两机可用单色和多色小船、校准方块、花瓶、企鹅及桥接测试。H3C 另有九色刻度环和八色锦鲤浮雕，后者跳过 8 号位。[本地 STL](../src/sim/slice-stl.ts) 按毫米、Z 向上读取，居中放置，最长边超过 100 mm 会等比缩小。这个限制来自浏览器内切片，不代表机型的成型范围。
+2. [切片器](../src/sim/slice-paths.ts) 在每层中间取截面，按 0.42 mm 标称线宽生成内外壁。上下表面按至少三层、约 0.6 mm 的深度判定实心区，内部采用约 15% 的交错填充。桥接测试单独指定跨越方向。当前没有通用支撑生成、网格自动修复或翘曲预测。
+3. [规划器](../src/sim/motion.ts) 在同层优先续用当前通道。相邻线段的转向限制衔接速度，随后反向计算制动距离、正向限制加速。短段可采用三角速度曲线，长段可有匀速区。停留、回抽、加料和机械动作也占用时间。
+4. 回放时按时间二分定位当前段，再由速度曲线计算段内距离和送料比例。已完成的路径、机件位置与料团状态可随时间回退。爆炸位移和隐藏遮挡板只用于观察。
 
-## 材料、换色与观察
+| 程序中的标称参数 | A1 | H3C |
+| --- | --- | --- |
+| 默认水平空移速度 | 300 mm/s | 550 mm/s |
+| 含 Z 运动的速度上限 | 25 mm/s | 35 mm/s |
+| 模型首层、后续壁线、实心面、稀疏填充 | 35、85、100、145 mm/s | 同左 |
+| 铺线体积流量上限 | 18 mm³/s | 普通通道 24 mm³/s，8 号位 5 mm³/s |
 
-线宽 w、层高 h 对应的挤出截面积近似为 h × (w − h × (1 − π/4))。再用挤出体积除以直径 1.75 mm 丝材的截面积，得到送丝长度。用量采用假定 PLA 密度 1.24 g/cm³。轨迹显示使用椭圆截面短柱，端点略有重叠以减少转角缝隙。显示几何的体积与计量模型存在小差异。
+以上是 0.4 mm 喷嘴的模拟参数。归零、清洁和停靠段可单独指定速度。实际段速还受路径长度、转角和流量限制。两机都演示 5 × 5 点调平及板前沿引料。热床按 22 °C 升至 60 °C 估算，收尾预留 40 秒冷却。程序没有采集真实床面高度或温度。
 
-多色同层优先继续使用当前料盘。换色时先抬高、右移切断、退出旧料，再移动到左侧加载新料。冲刷时有短暂低速脉冲，随后经过四次往复。擦料塔用于恢复出料稳定，沿层堆叠至最后一次换色。冲刷料和擦料塔分开计量。进退料的 36 mm 行程、冲刷量和温度曲线为演示参数。冲刷量按预设槽位估算，自定义颜色只改变渲染和混色显示。
+## 两种换色过程
 
-废料曲线从送丝量逐段显现。离开摆臂后按 9810 mm/s² 重力加速度下落，以预定散布和邻近废料高度估算堆积。熔体变形、混色、摩擦与弹跳没有做连续介质或刚体接触模拟。剖面上的横线用于显示送料方向。
+### A1 的切料、冲刷与甩料
 
-## 数值复核
+- 开机清料按 50、50、5 mm 三段送丝，回抽后做三次较长往返。随后演示打印板后部精擦、硅胶条擦嘴和调平。该阶段的喷嘴温度从 220 °C 最多下调 50 °C。
+- 打印中换色先抬高 3 mm，在右端压下切料拨杆，退出旧料，移到左侧装入新料。进退各 36 mm 为演示行程。切料端 X = 139、排废端 X = −176.2，对应左前角原点下的 267 和 −48.2。
+- [冲刷计划](../src/sim/flush.ts) 按料位组合估算体积。可在工艺设置中指定 135、270、405 或 540 mm³。仅更改显示颜色不会改变冲刷量。按每约 135 mm³ 分为一至四段，快慢脉冲交替。中间段仅在单段折算丝长超过 45 mm 时安排三次往返。末段另补 6 mm 送丝，最后四次往返。一次换色可能产生多团废料。
+- [甩料器](../src/machine/wiper.ts) 的前挡边与槽底固定。工具头压入齿条时刮片让位，回程中刮片向左推料。[废丝](../src/sim/scraps.ts) 随正向挤出体积逐步卷起，按刮片行程和当段速度估算释放时点。离槽后以 9810 mm/s² 的重力加速度计算飞行，近似处理回弹和邻近料团堆积。
 
-以默认 0.20 mm 多色小船为例，本机切片得到 240 层，52,741 段挤出，192 次换色，另有一次开机冲刷。总时长约 2 小时 39 分钟。这些是当前项目的计算结果，不能用来承诺实机耗时。可从仓库根目录复核。
+实拍中可辨认料团离槽早于工具头完全移开。具体接触点、弹簧力、熔体拉伸、混色比例和落点仍有估算。对照见 [视频关键帧与来源](video-comparison.md)、[机架与传动](chassis-evidence.md) 和 [工具头及送料器](head-evidence.md)。
+
+### H3C 的预装、预热与换头
+
+- 默认料丝已就位，开机仍要从架上取出第一支打印头。在[工艺设置](../src/workflow.tsx)勾选「模拟首次装料」（`preload: true`）后，机器按顺序为本任务用到的各个打印头装料。8 号位走手动 TPU 旁路。该过程增加模拟时间，留在导管中的丝长不计入打印消耗。
+- 正常换头时，挂架下降，抓手归还旧头，空车退开后横移，接合新头并退出，挂架回升。第 1 至 9 号位对接 X 从 −152 到 152，间距 38，Y 为 −193。首次取头省去归还和空车横移。
+- 每支打印头保留自己的料丝和温度。[预热计算](../src/sim/heaters.ts) 从下次取头时间向前推算升温起点，结合前次使用后的降温曲线，因此停靠时也能预热。普通通道和 8 号位分别采用 220 °C 和 235 °C 的模拟目标。升温速度按 7.5 °C/s 估算。
+- 开机清洁会经过后部翻托、粗擦垫和热床精擦片。常规整头交换省去 A1 式切料、退料和大段冲刷，仍可使用擦料塔恢复出丝。当前 H3C 排程未计算后部真实残料损耗，排废统计为零不能外推到实机。
+
+结构与依据见 [H3C 机身](h3-frame.md)、[九位挂架及工具头](h3-tools.md) 和 [AMS 3H](h3-ams.md)。
+
+## 用料与观察口径
+
+标称线宽 w、层高 h 对应的铺线截面积近似为 `h × (w − h × (1 − π/4))`。乘以段长得到材料体积，再除以该路丝材截面积 `π × (直径/2)²` 得到送丝长度。界面逐路换算体积，按 PLA 1.24 g/cm³、TPU 1.20 g/cm³ 估算质量。画面使用低面数近似椭圆截面的线段，并让相邻端点稍有重叠，显示网格体积与计量体积会有差异。
+
+| 规划结果 | 含义 |
+| --- | --- |
+| `changes` | 模型路径要求的实际通道切换次数，排除首次取头、开机清料和同一次冲刷中的额外甩料 |
+| `used` | 各通道累计净送丝长度，单位 mm。A1 的进退料和两机的回抽、恢复都按方向累加 |
+| `waste` | 冲刷排出的估算体积，单位 mm³，含 A1 开机清料和换色补料 |
+| `primeVolume`、`towerVolume` | 板边引料线与擦料塔的体积，单位 mm³，两者相加为 `auxVolume` |
+| `count` | 有正向挤出的铺线段数，包括引料线和擦料塔，不含槽内冲刷 |
+| `duration` | 当前排程的模拟总秒数，包括预热和结束冷却 |
+
+常规模式下，启用擦料塔时只建到最后一次换色所在层，单色任务不建塔。平滑延时摄影会从第二层开始安排逐层停靠，并把塔延伸到最后一层，即使模型为单色。这个选项会改变路径、用料和总时长。单独调整回放倍率不会改变这些计算值。
+
+[Bambu Studio 的 has_wipe_tower](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Print.cpp#L3647-L3660) 先检查是否启用塔，再检查包裹检测与排除区、[平滑延时摄影](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Print.cpp#L3740-L3743)，以及非螺旋模式下实际使用的耗材种数。成品看起来只有一种颜色，也可能使用了不同的支撑耗材。本项目演示常规多料和开启平滑摄影时的建塔路径，平滑选项会同时启用塔。未模拟包裹检测和专用支撑材料。
+
+下表给出当前程序的复算样本。层高均为 0.20 mm，H3C 默认已装料。排废只统计冲刷，塔用料另列。右列包括模型、引料线、排废和擦料塔，不能当作同机型实测值或机型间的耗材节省率。
+
+| 机型和任务 | 层数 | 换料或换头 | 排废 g | 塔 g | 合计 g |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 单色 Benchy | 240 | 0 | 0.31 | 0 | 9.34 |
+| A1 单色 Benchy，平滑摄影 | 240 | 0 | 0.31 | 5.39 | 14.73 |
+| A1 多色 Benchy | 240 | 192 | 55.89 | 8.99 | 73.91 |
+| H3C 多色 Benchy | 240 | 192 | 0 | 6.86 | 15.89 |
+| H3C 九色刻度环 | 13 | 104 | 0 | 0.91 | 9.82 |
+| H3C 八色锦鲤浮雕 | 18 | 74 | 0 | 0.94 | 11.80 |
+
+## 复核方式与证据边界
+
+从仓库根目录运行 `npm test` 检查 [切片](../tests/models.test.ts)、[A1 运动和材料](../tests/motion.test.ts)、[H3C 运动](../tests/h3.test.ts)、[九路接合与工艺选项](../tests/process.test.ts)。以下命令用相同小船、0.20 mm 层高和相同塔设置重新计算两机结果，便于比较当前代码，避免沿用旧版统计。
 
 ```sh
-npm test
-npx tsx -e "import {models} from './src/sim/models'; import {plan} from './src/sim/motion'; const j=plan(models[0].slice(.2),.2); console.log(j.layers.length,j.count,j.marks.filter(m=>m.phase==='purge'&&m.layer>0).length,j.duration)"
+node --import tsx --input-type=module <<'JS'
+import { models } from './src/sim/models.ts'
+import { plan } from './src/sim/motion.ts'
+const h = 0.2
+const layers = models.find(m => m.id === 'benchy').slice(h)
+for (const machine of ['a1', 'h3c']) {
+  const j = plan(layers, h, undefined, { machine, smooth: false, tower: true })
+  console.log({ machine, layers: j.layers.length, changes: j.changes,
+    seconds: j.duration, wasteMm3: j.waste, primeMm3: j.primeVolume, towerMm3: j.towerVolume })
+}
+JS
 ```
 
-更接近特定实机还需要相同机型与版本的零件测量、切片输出和带时间标记的多视角录像。适合优先比较的量包括喷嘴相对板面的偏差、单次切换时间、冲刷质量和单层耗时。
+[A1 快速指南](https://cdn1.bambulab.com/documentation/quick-start-f507128172bdf/Quick%20start%20guide%20-%20A1%20combo-EN.pdf#page=30) 和 [H3C 组件说明](https://wiki.bambulab.com/en/h3c/manual/main-components) 用于核对规格与机构。程序参考 Bambu Studio 的 [A1 起始模板](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle%20template%20machine_start_gcode.json)、[换料模板](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle%20template%20change_filament_gcode.json) 和 [H3C 配置](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle.json)。这些链接指向可能更新的资料。小船按 [3DBenchy 公开尺寸](https://www.3dbenchy.com/dimensions/) 重绘。
+
+视频抽帧可以核对位置、动作先后和局部运动方向。程序测试可以验证坐标对齐、计量关系和回放一致性。项目没有在两台真机上进行同条件计时、称重或传感器测量，未验证制造公差、全程机械碰撞、热流变和实际打印质量。应用不执行厂商固件，不生成生产用 G-code，也不连接打印机。

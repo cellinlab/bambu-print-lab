@@ -2,18 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, ConeGeometry, Group, Mesh } from 'three'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
-import { importSTL, models, type Path } from '../src/sim/models'
+import { h3Models, importSTL, models, type Path } from '../src/sim/models'
 import { lineWidth } from '../src/sim/slice-paths'
+import { koi, spectrum } from '../src/sim/model-library'
+import { clean, intersect, offset, subtract, union, type Region } from '../src/sim/slice-geometry'
 
 function byId(id: string) {
-  const model = models.find((m) => m.id === id)
+  const model = h3Models.find((m) => m.id === id)
   assert.ok(model)
   return model
 }
 
-for (const model of models) {
+for (const model of h3Models) {
   test(model.id + ' generates continuous occupied layers with declared colors and dimensions', () => {
-    for (const h of [0.12, 0.2, 0.28]) {
+    const heights = models.includes(model) ? [0.12, 0.2, 0.28] : [0.08, 0.12, 0.2, 0.28, 0.32]
+    for (const h of heights) {
       const layers = model.slice(h)
       assert.equal(layers.length, Math.ceil(model.size[2] / h - 1e-8))
       const slots = new Set<number>()
@@ -42,6 +45,68 @@ for (const model of models) {
     }
   })
 }
+
+test('H3C adds two tool-specific designs without extending the four-slot library', () => {
+  assert.equal(models.length, 6)
+  assert.ok(models.every((model) => model.slots.every((slot) => slot >= 0 && slot < 4)))
+  assert.deepEqual(h3Models.slice(0, 6), models)
+  assert.deepEqual(
+    h3Models.slice(6).map((model) => model.id),
+    ['spectrum', 'koi']
+  )
+})
+
+test('nine numbered chips remain separate, including the TPU bypass sample', () => {
+  const ring = byId('spectrum')
+  const slots = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8])
+  for (const paths of ring.slice(0.2)) assert.deepEqual(new Set(paths.map((path) => path.slot)), slots)
+  const chips = spectrum(0.2)
+  for (const chip of chips) {
+    assert.equal(chip.area.length, 2, 'one outer boundary and one through hole per chip')
+    const enlarged = offset(chip.area, 1.2)
+    for (const neighbour of chips)
+      if (neighbour.slot > chip.slot) {
+        assert.equal(
+          intersect(enlarged, offset(neighbour.area, 1.2)).length,
+          0,
+          'minimum 2.4 mm clearance between chips'
+        )
+      }
+  }
+  const steps = [1.9, 2.1, 2.3, 2.5].map((z) => spectrum(z))
+  for (const { slot } of chips) {
+    const contours = steps.map((section) => section.find((chip) => chip.slot === slot)!.area.length)
+    assert.deepEqual(
+      contours.map((n) => n - contours[3]),
+      [3, 2, 1, 0]
+    )
+  }
+})
+
+test('the koi inlay uses eight PLA colours on the same layer and never selects slot 8', () => {
+  const layers = byId('koi').slice(0.2)
+  assert.ok(layers.every((paths) => paths.every((p) => p.slot !== 7)))
+  const set = new Set([0, 1, 2, 3, 4, 5, 6, 8])
+  for (const layer of layers.slice(4, 10)) assert.deepEqual(new Set(layer.map((p) => p.slot)), set)
+})
+
+test('H3C relief levels are supported and material boundaries do not overlap', () => {
+  for (const { section, levels } of [
+    { section: koi, levels: [0.1, 0.9, 2.1, 2.8, 3.35] },
+    { section: spectrum, levels: [0.1, 1.9, 2.1, 2.3, 2.5] },
+  ]) {
+    let previous: Region | undefined
+    for (const z of levels) {
+      const colors = section(z)
+      const footprint = union(...colors.map((layer) => layer.area))
+      if (previous) assert.equal(clean(subtract(footprint, previous)).length, 0, 'suspended detail at ' + z)
+      for (const a of colors)
+        for (const b of colors)
+          if (a.slot < b.slot) assert.equal(clean(intersect(a.area, b.area)).length, 0, 'overlapping colours at ' + z)
+      previous = footprint
+    }
+  }
+})
 
 test('Benchy funnel is a pierced tube, not a capped solid', () => {
   const top = byId('benchy').slice(0.2).at(-1)!

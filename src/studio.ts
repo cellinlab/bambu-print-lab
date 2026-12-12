@@ -1,3 +1,7 @@
+import { createH3Tools } from './machine/h3-tools'
+import { createH3Frame } from './machine/h3-frame'
+import { createH3AMS } from './machine/h3-ams'
+import { h3Colors, h3TowerXY, type Machine } from './sim/motion'
 import * as T from 'three'
 import { occlusion } from './occlusion'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -22,6 +26,11 @@ export const views = {
   cut: '切料机构',
   tray: '废料落点',
   waste: '甩料器',
+  scraper: '甩料传动',
+  rack: '九头挂架',
+  swap: '换头特写',
+  cabinet: '开门观察',
+  loader: '选料机构',
   tower: '擦料塔',
   ams: 'AMS lite',
   rear: '背面视角',
@@ -183,7 +192,14 @@ function axes(canvas: HTMLCanvasElement, camera: T.Camera) {
   ctx.fill()
 }
 
-export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement, onPick: (id: string) => void) {
+export function createStudio(
+  host: HTMLDivElement,
+  axisCanvas: HTMLCanvasElement,
+  onPick: (id: string) => void,
+  machine: Machine = 'a1'
+) {
+  const h3 = machine === 'h3c'
+  const station = h3 ? h3TowerXY : towerXY
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(29, 1, 0.5, 5500)
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' })
@@ -206,9 +222,31 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
   const section = createSection(scene)
   const root = new T.Group()
   scene.add(root)
-  const chassis = createChassis(root),
-    head = createHead(chassis.beam)
-  const ams = createAMS(root, head.ports)
+  const a1 = h3
+    ? undefined
+    : (() => {
+        const chassis = createChassis(root),
+          head = createHead(chassis.beam)
+        return { chassis, head, ams: createAMS(root, head.ports) }
+      })()
+  const h = h3
+    ? (() => {
+        const frame = createH3Frame(root),
+          tools = createH3Tools(root)
+        const upper = new T.Group()
+        root.add(upper)
+        return { frame, tools, upper, ams: createH3AMS(upper) }
+      })()
+    : undefined
+  if (h) {
+    for (const light of scene.children)
+      if (light instanceof T.DirectionalLight && light.castShadow) {
+        light.position.set(-650, 1550, 1080)
+        light.target.position.set(0, 480, 0)
+        Object.assign(light.shadow.camera, { left: -850, right: 850, top: 810, bottom: -865, far: 2800 })
+        light.shadow.camera.updateProjectionMatrix()
+      }
+  }
   const parts: PartInfo[] = []
   const shanks: T.Mesh[] = []
   const counts = new Map<string, number>()
@@ -237,6 +275,10 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     if (node.userData.part) parts.push({ ...node.userData.part, node })
   })
   batch(root)
+  a1?.chassis.wiper.body.traverse((o) => o.layers.enable(1))
+  scene.traverse((o) => {
+    if (o instanceof T.Light) o.layers.enable(1)
+  })
   let job: Job | undefined
   let plastic: ReturnType<typeof deposits> | undefined
   let view: View = 'all',
@@ -245,7 +287,7 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     selected = '',
     solo = false,
     mode = false
-  let colors = colorSet,
+  let colors = h3 ? h3Colors : colorSet,
     preview = true,
     modelSize: V = [60, 31, 48]
   let dirty = true
@@ -255,7 +297,9 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
   function shot(): Fixed {
     if (view !== 'follow') return view
     if (!frame) return 'all'
-    if (frame.phase === 'travel' && frame.detached) return 'ams'
+    if (h3 && ['lower', 'dock', 'pickup', 'exchange', 'raise'].includes(frame.phase)) return 'rack'
+    if (frame.phase === 'travel' && frame.detached) return h3 ? 'printer' : 'ams'
+    if (frame.phase === 'photo') return 'printer'
     switch (frame.phase) {
       case 'cut':
         return 'cut'
@@ -265,7 +309,7 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
       case 'purge':
         return 'waste'
       case 'shake':
-        return 'tray'
+        return 'waste'
       case 'heat':
       case 'home':
         return 'all'
@@ -279,8 +323,8 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
       case 'recover':
       case 'retract':
       case 'travel':
-        if (frame.x < -64 && frame.y > 59) return 'tower'
-        if (frame.x < -144 && frame.y === 0) return 'waste'
+        if (job?.towerVolume && Math.hypot(frame.x - station[0], frame.y - station[1]) < 29) return 'tower'
+        if (!h3 && frame.x < -144 && frame.y === 0) return 'waste'
         return 'model'
       case 'brush':
       case 'prime':
@@ -291,8 +335,9 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
   }
   function distances() {
     const f = mode ? undefined : frame
-    const Z = 76 + (f?.z ?? 112),
-      Y = f?.y ?? 0
+    const bedHeight = h3 ? 385 - (f?.z ?? 112) : 76
+    const Z = h3 ? 385 : 76 + (f?.z ?? 112),
+      Y = h3 ? 0 : f?.y ?? 0
     const d = Math.max(...modelSize)
     const presets: Record<Fixed, [V, V, number, number]> = {
       all: [
@@ -303,21 +348,35 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
       ],
       rear: [[145, 228, 0], [0.22, 0.35, -1], 710, 1050],
       printer: [[0, 217, 0], [-0.36, 0.39, 1], 720, 690],
-      model: [[0, 76 + modelSize[2] * 0.42, Y], [-0.48, 0.45, 1], d * 1.52, d * 1.7],
-      paths: [[0, 76 + modelSize[2] * 0.45, Y], [-0.5, 0.72, 1], d * 1.46, d * 1.66],
-      tip: [[f?.x ?? 0, Z - 1, 0], [-0.12, 0.135, 1], 19, 31],
+      model: [[0, bedHeight + modelSize[2] * 0.42, Y], [-0.48, 0.45, 1], d * 1.52, d * 1.7],
+      paths: [[0, bedHeight + modelSize[2] * 0.45, Y], [-0.5, 0.72, 1], d * 1.46, d * 1.66],
+      tip: [[f?.x ?? 0, Z - 1, h3 ? -(f?.y ?? 0) : 0], [-0.12, 0.135, 1], 19, 31],
       section: [[f?.x ?? 0, Z + 39, 0], [0.04, 0.09, 1], 100, 68],
       cut: [[164, Z + 81, 0], [0.32, 0.17, 1], 85, 100],
       tray: [[-227, Z * 0.48, 0], [-0.26, 0.245, 1], Z * 1.45 + 30, 160],
-      waste: [[wasteX - 8, Z - 4, 0], [1, 0.1, 0.52], 61, 88],
+      waste: [[wasteX - 6, Z - 3, 0], [-1, 0.13, 0.36], 23, 43],
+      scraper: [[wasteX - 9, Z - 3, -14], [-0.17, 1, 0.25], 66, 64],
+      rack: [[0, 439, 137], [-0.79, 0.48, -1], 238, 449],
+      swap: [[f?.x ?? 0, 433, 183], [(f?.x ?? 0) < 0 ? 0.62 : -0.62, -0.16, 1], 146, 168],
+      cabinet: [[0, 309, 0], [-0.05, 0.08, 1], 600, 664],
+      loader: [[0, 908, 0], [0.015, 1, 0.22], 212, 460],
       tower: [
-        [towerXY[0], 76 + (f?.layer ?? 0) * (job?.height ?? 0.2) * 0.74, Y - towerXY[1]],
+        [station[0], bedHeight + (f?.layer ?? 0) * (job?.height ?? 0.2) * 0.74, Y - station[1]],
         [-0.14, 0.15, 1],
-        Math.max(40, (Z - 76) * 1.4),
+        Math.max(40, (Z - bedHeight) * 1.4),
         60,
       ],
       bed: [[0, 76, Y], [0, 1, 0.002], 362, 362],
       ams: [[425, 168, -22], [0.04, 0.32, 1], 480, 482],
+    }
+    if (h3) {
+      presets.all = [[0, 489 + 121 * exploded, 0], [-0.36, 0.18, 1], 1220 + 641 * exploded, 910 + 610 * exploded]
+      presets.model = [[0, bedHeight + modelSize[2] * 0.47, 0], [-0.27, 0.34, 1], d * 1.42, d * 1.6]
+      presets.rear = [[0, 497, 0], [-0.28, 0.26, -1], 1150, 895]
+      presets.printer = [[0, 344, 0], [-0.34, 0.18, 1], 685, 790]
+      presets.bed = [[0, bedHeight, 0], [0, 1, 0.003], 418, 418]
+      presets.ams =
+        f?.phase === 'load' ? [[0, 735, 23], [0.49, 0.34, 1], 692, 724] : [[0, 922, 0], [0.18, 0.86, 1], 645, 739]
     }
     return presets[lens]
   }
@@ -342,12 +401,47 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     }
     dirty = true
   }
+  // Inspection lenses remove only camera obstructions. They do not alter the
+  // planned tool state, the carried filament or the bed transform.
+  function machinePose(f: Frame | undefined) {
+    const xyz = f ?? { x: 0, y: 0, z: 112 }
+    if (a1) {
+      const { chassis, head, ams } = a1
+      chassis.beam.position.y = 76 + xyz.z + exploded * 112
+      head.head.position.set(xyz.x, 0, 156 * exploded)
+      chassis.bed.position.z = xyz.y
+      const t = f?.time ?? 0
+      const lengths = f?.lengths ?? [0, 0, 0, 0]
+      chassis.update(t, f?.nozzle ?? 22, f?.bed ?? 22, t / (job?.duration || 1), f?.wipe ?? 0, xyz.z, xyz.x)
+      head.update(
+        t,
+        lengths.reduce((a, b) => a + b, 0),
+        f?.fan ?? 0,
+        f?.cut ?? 0
+      )
+      ams.update(t, lengths, f?.slot ?? 0, colors, exploded, f)
+      chassis.wiper.top.visible = lens !== 'scraper'
+    } else if (h && job) {
+      const pose = f ?? sample(job, 0)
+      const inside = ['model', 'rack', 'swap', 'tip', 'tower', 'bed'].includes(lens)
+      h.frame.update(pose, exploded, lens === 'cabinet' ? 1 : 0, inside)
+      h.upper.visible = !inside
+      h.tools.setInspect(inside && lens !== 'rack', lens === 'model' ? pose.attached : undefined)
+      h.tools.update(pose, colors, exploded)
+      // Material in the guide is inventory. Keep it separate from deposited E.
+      h.ams.update(pose, colors, exploded, lens === 'ams' || lens === 'loader' ? 1 : 0, lens === 'loader')
+    }
+    if (plastic) plastic.group.position.set(0, h3 ? 385 - xyz.z : 76, h3 ? 0 : xyz.y)
+  }
   function setView(next: View, animate = true) {
     view = next
     lens = shot()
+    camera.layers.set(lens === 'scraper' ? 1 : 0)
+    machinePose(mode ? undefined : frame)
     root.visible = view !== 'paths' && view !== 'section'
     section.cut.visible = view === 'section'
-    if (section.cut.visible) section.update(frame, job, colors)
+    if (plastic) plastic.group.visible = !section.cut.visible
+    if (section.cut.visible) section.update(frame, colors)
     if (plastic && job) plastic.update(frame ?? sample(job, 0), colors, preview, mode ? 1 : 0, view === 'paths')
     floor.visible = ao.visible = !solo && exploded < 0.01 && root.visible
     const [target, dir, h, w] = distances()
@@ -389,23 +483,9 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     axes(axisCanvas, camera)
   }
   function pose(f: Frame | undefined) {
-    if (section.cut.visible) section.update(f, job, colors)
-    const xyz = f ?? { x: 0, y: 0, z: 112 }
-    chassis.beam.position.y = 76 + xyz.z + exploded * 112
-    head.head.position.set(xyz.x, 0, 156 * exploded)
-    chassis.bed.position.z = xyz.y
-    const t = f?.time ?? 0
-    const lengths = f?.lengths ?? [0, 0, 0, 0]
-    chassis.update(t, f?.nozzle ?? 22, f?.bed ?? 22, t / (job?.duration || 1), f?.wipe ?? 0, xyz.z, xyz.x)
-    head.update(
-      t,
-      lengths.reduce((a, b) => a + b, 0),
-      f?.fan ?? 0,
-      f?.cut ?? 0
-    )
-    ams.update(t, lengths, f?.slot ?? 0, colors, exploded, f)
+    if (section.cut.visible) section.update(f, colors)
+    machinePose(f)
     if (plastic && job) {
-      plastic.group.position.set(0, 76, xyz.y)
       plastic.update(f ?? sample(job, 0), colors, preview, mode ? 1 : 0, view === 'paths')
     }
     if (!mode) {
@@ -435,6 +515,7 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     modelSize = size
     plastic = deposits(scene, next)
     scene.add(plastic.bin)
+    plastic.bin.traverse((o) => o.layers.enable(1))
     seek(0)
     setView(view, false)
   }
@@ -444,7 +525,7 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
     exploded = amount
     for (const m of shanks) m.visible = (amount > 0.001 || solo) && (!solo || isChildOf(m, selected))
     for (const p of parts) p.node.position.copy(p.rest).addScaledVector(p.offset, amount)
-    ams.ams.position.x = 425 + 190 * amount
+    if (a1) a1.ams.ams.position.x = 425 + 190 * amount
     pose(mode ? undefined : frame)
     if (!mode || !was) {
       setView('all')
@@ -514,7 +595,9 @@ export function createStudio(host: HTMLDivElement, axisCanvas: HTMLCanvasElement
   // Use the actual sliced layers and the actual reels as the sidebar thumbnails.
   function thumbnail(slot?: number) {
     const reel = slot !== undefined
-    const obj = reel ? parts.find((p) => p.id === 'ams-spool-' + (slot + 1))?.node : plastic?.body
+    const obj = reel
+      ? parts.find((p) => p.id === (h3 ? 'h3-ams-spool-' : 'ams-spool-') + (slot + 1))?.node
+      : plastic?.body
     if (!obj) return ''
     const shot = new T.Scene()
     shot.environment = env.texture

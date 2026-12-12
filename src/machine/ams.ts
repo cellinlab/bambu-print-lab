@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { box, cyl, group, label, mat, part, screw } from './kit'
-import { flex } from './head'
+import { box, cyl, group, label, mat, part, screw, tube } from './kit'
+import { flex, spur } from './head'
 import type { Frame } from '../sim/motion'
 
 const shell = mat('#edeff1', 0.04, 0.43)
@@ -19,7 +19,7 @@ function profile(
   width: number,
   x: number,
   bevel: number,
-  material: THREE.Material
+  material: THREE.Material,
 ) {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: width - 2 * bevel,
@@ -44,7 +44,7 @@ function createStand(ams: THREE.Group, axis: THREE.Group) {
     'AMS lite 底座',
     '前叉支脚与倾斜立柱承托供料器。底面的胶垫提供摩擦力。',
     [0, 0, 0],
-    [0, 0, -50]
+    [0, 0, -50],
   )
   const leg = new THREE.Shape()
   leg.moveTo(-99, 6)
@@ -70,7 +70,7 @@ function createStand(ams: THREE.Group, axis: THREE.Group) {
       slope,
       (side * Math.PI) / 2,
       (side * Math.PI) / 2,
-      'XYZ'
+      'XYZ',
     )
   }
   // Trussed saddle between the leg and the white enclosure.
@@ -92,7 +92,7 @@ function createStand(ams: THREE.Group, axis: THREE.Group) {
     'AMS lite 主体',
     '前低后高的双轴布局可容纳四卷材料，线盘卡座与送料器分别固定在两侧。',
     [0, 0, 0],
-    [0, 34, 0]
+    [0, 34, 0],
   )
   const panel = new THREE.Shape()
   panel.moveTo(-span, 54)
@@ -108,6 +108,8 @@ function createStand(ams: THREE.Group, axis: THREE.Group) {
   panel.absarc(-span, 0, 54, -Math.PI / 2, Math.PI / 2, true)
   panel.closePath()
   profile(spine, panel, 34, 0, 6, shell)
+  for (const z of [-95, 95])
+    label(spine, z > 0 ? '2 | 3' : '1 | 4', [0, 60.25, z], 24, 8, '#585d61').rotation.x = -Math.PI / 2
   for (const s of [-1, 1]) {
     for (const z of [-span, span]) {
       cyl(spine, 32, 3, [s * 18, 0, z], shell, 'x', 48)
@@ -130,7 +132,7 @@ function charger(assembly: THREE.Group, sign: number, i: number) {
     '旋转料架 ' + i,
     '三片弹簧卡爪支撑线盘内圈，转轴随线盘一起转动。',
     [0, 0, 0],
-    [sign * 54, 0, 0]
+    [sign * 54, 0, 0],
   )
   const hub = group(socket)
   cyl(hub, 25.5, 5, [sign * 22, 0, 0], shell, 'x')
@@ -153,7 +155,7 @@ function charger(assembly: THREE.Group, sign: number, i: number) {
 
 /** Repeated holes, bevel highlights and two reference scales on the side flanges.
  * Map the relief once so each new reel costs only a pair of disc meshes. */
-function flangeMaterial() {
+export function flangeMaterial() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1024
   const g = canvas.getContext('2d')!
@@ -210,7 +212,7 @@ function rings(parent: THREE.Group, x: number, r: number, thickness: number, m: 
   parent.add(mesh)
 }
 
-function filamentGeometry() {
+export function filamentGeometry() {
   const profile: THREE.Vector2[] = []
   // 35 separate ridges describe the wound 1.75 mm strand, rather than
   // relying on a painted gradient. Side coils sit under perforated flanges.
@@ -221,7 +223,7 @@ function filamentGeometry() {
       new THREE.Vector2(86.05, y - 0.875),
       new THREE.Vector2(86.78, y - 0.58),
       new THREE.Vector2(87, y),
-      new THREE.Vector2(86.78, y + 0.58)
+      new THREE.Vector2(86.78, y + 0.58),
     )
   }
   profile.push(new THREE.Vector2(86.05, 30.625), new THREE.Vector2(36, 31))
@@ -235,7 +237,7 @@ function reel(assembly: THREE.Group, sign: number, i: number, flange: THREE.Mate
     '料盘 ' + i + ' · PLA',
     '可复用线盘，外径约 200 mm。转动方向和放卷量根据模拟耗材长度计算。',
     [sign * 57.5, 0, 0],
-    [135 * sign, 0, 0]
+    [135 * sign, 0, 0],
   )
   const rotor = group(roll)
   const tint = new THREE.MeshStandardMaterial({ color: 0x64c99a, roughness: 0.47, metalness: 0.04 })
@@ -273,7 +275,7 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
     '送料器 ' + i,
     '独立电机和压轮将线料送入 PTFE 管。黄色部件为释放按钮和管接头。',
     [x, 0, z],
-    [sign * 56, 86, Math.sign(z) * 42]
+    [sign * 56, 86, Math.sign(z) * 42],
   )
   const chamber = new THREE.MeshStandardMaterial({
     color: 0x494950,
@@ -285,28 +287,96 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
   cyl(shellPart, 17.2, 40, [0, 91, 0], chamber, 'y')
   cyl(shellPart, 17.1, 3, [0, 111, 0], stem)
   cyl(shellPart, 17.2, 3, [0, 71, 0], graphite)
-  const idler = group(shellPart, [0, 90, 0])
-  for (const s of [-1, 1]) {
-    cyl(idler, 7.5, 12, [s * 7.9, 0, 0], s === 1 ? orange : steel, 'z')
-    cyl(idler, 3.1, 16, [s * 7.9, 0, 0], graphite, 'z')
+  const drive = part(
+    shellPart,
+    'ams-drive-' + i,
+    '双轮送料组 ' + i,
+    '金属滚花轮夹持线料，两端的齿轮保持同步。',
+    [0, 90, 0],
+    [sign * 33, -8, 0],
+  )
+  const rollers = [-1, 1].map((s) => {
+    const roller = group(drive, [s * 7.9, 0, 0])
+    cyl(roller, 6.75, 6.4, [0, 0, 0], steel, 'z', 28)
+    for (let k = 0; k < 20; k++) {
+      const a = (k * tau) / 20
+      box(roller, [0.54, 0.7, 4.4], [6.73 * Math.cos(a), 6.73 * Math.sin(a), 0], steel).rotation.z = a
+    }
+    for (const end of [-1, 1]) spur(roller, 18, 7.9, 3.4, end * 5.6, orange)
+    cyl(roller, 2.9, 17.8, [0, 0, 0], graphite, 'z')
     screw(shellPart, [s * 11.2, 113, 0], 'y', 1.4)
-  }
+    return roller
+  })
+  const front = Math.sign(z)
   const axisZ = motorZ - z
-  cyl(shellPart, 18.1, 47, [0, 120.5, axisZ], stem)
-  cyl(shellPart, 17.9, 27, [0, 84, axisZ], mat('#85888a', 0.47, 0.42))
-  cyl(shellPart, 16.4, 2.8, [0, 144.7, axisZ], graphite)
-  cyl(shellPart, 15.7, 2.9, [0, 146.4, axisZ], '#686a70')
-  label(shellPart, i.toString(), [0, 148, axisZ], 16, 20, '#c5c5c8').rotation.x = -Math.PI / 2
-  const led = new THREE.MeshStandardMaterial({ color: 0xd0d2d1, emissive: 0xeffff6 })
-  cyl(shellPart, 1.65, 0.7, [0, 148, axisZ + 11 * Math.sign(z)], led, 'y', 12)
+  const motor = part(
+    shellPart,
+    'ams-motor-' + i,
+    '送料马达与测速盘 ' + i,
+    '马达尾轴上的码盘随轴旋转，旁边的传感器检测转速。',
+    [0, 0, axisZ],
+    [0, 22, -front * 51],
+  )
+  cyl(motor, 18.1, 47, [0, 120.5, 0], stem)
+  cyl(motor, 17.9, 27, [0, 84, 0], mat('#85888a', 0.47, 0.42))
+  box(shellPart, [30, 32, 10], [0, 89, axisZ / 2], stem, 2)
+  const sensor = part(
+    motor,
+    'ams-encoder-' + i,
+    '送料马达测速板 ' + i,
+    '黑色开槽圆盘与传感器配合。槽数为示意。',
+    [0, 145, 0],
+    [0, 28, 0],
+  )
+  cyl(sensor, 16.4, 1, [0, 0, 0], '#215549')
+  const disk = group(sensor, [0, 1, 0])
+  cyl(disk, 6.4, 1.25, [0, 0, 0], graphite)
+  for (let k = 0; k < 12; k++) {
+    const a = (k * tau) / 12
+    box(disk, [3.4, 1, 1.2], [7.3 * Math.cos(a), 0, 7.3 * Math.sin(a)], graphite).rotation.y = -a
+  }
+  box(sensor, [4.5, 2.4, 4], [11, 1, 0], graphite)
+  const cap = part(
+    sensor,
+    'ams-cap-' + i,
+    '送料器指示灯 ' + i,
+    '正常装料时白灯常亮，自动进退料时白灯呼吸。',
+    [0, 3, 0],
+    [0, 22, 0],
+  )
+  cyl(cap, 15.7, 2.9, [0, 0, 0], '#686a70')
+  label(cap, i.toString(), [0, 1.6, 0], 15, 17, '#c5c5c8').rotation.x = -Math.PI / 2
+  const led = new THREE.MeshStandardMaterial({ color: 0xe6e8e8, emissive: 0xffffff })
+  cyl(cap, 2.45, 0.7, [0, 1.6, 11 * front], led, 'y', 3).rotation.y = front > 0 ? 0 : Math.PI
   cyl(shellPart, 7.9, 2.9, [0, 113.9, 0], orange)
   cyl(shellPart, 5.9, 6.2, [0, 118, 0], orange, 'y', 6)
   cyl(shellPart, 4.1, 5.6, [0, 121.2, 0], graphite)
-  cyl(shellPart, 3.4, 10, [0, 106, Math.sign(z) * 18], orange, 'z')
-  cyl(shellPart, 8.8, 3.6, [0, 106, Math.sign(z) * 23], orange, 'z')
-  cyl(shellPart, 5.2, 4.3, [0, 69, 0], graphite)
+  const funnel = part(
+    shellPart,
+    'ams-funnel-' + i,
+    '进料口与释放键 ' + i,
+    '黄色释放键带有复位弹簧，进料组件内设有检测耗材状态的电路板。',
+    [0, 0, 0],
+    [0, -24, front * 45],
+  )
+  cyl(funnel, 3.4, 13, [0, 106, front * 16], orange, 'z')
+  cyl(funnel, 8.8, 3.6, [0, 106, front * 23], orange, 'z')
+  cyl(funnel, 5.2, 4.3, [0, 69, 0], graphite)
+  box(funnel, [9, 31, 5], [0, 86, front * 10.3], orange, 1.2)
+  box(funnel, [11, 23, 1.4], [0, 85, front * 14], '#254536', 0.6)
+  for (let k = -1; k < 2; k++) box(funnel, [4, 2.2, 1], [0, 85 + k * 6, front * 15.1], graphite)
+  tube(
+    funnel,
+    Array.from({ length: 61 }, (_, k) => [
+      4.25 * Math.cos((k * tau) / 12),
+      106 + 4.25 * Math.sin((k * tau) / 12),
+      front * (11 + 0.16 * k),
+    ]),
+    0.43,
+    steel,
+  )
   const outlet = group(shellPart, [0, 123, 0])
-  return { outlet, led }
+  return { outlet, led, rollers, disk }
 }
 
 /** Fit each flexible guide to its approximate free length. The tangent at
@@ -318,7 +388,7 @@ function guide(ams: THREE.Group, inlet: THREE.Object3D, outlet: THREE.Object3D, 
     'PTFE 导管 ' + i,
     '独立通道连接送料器和工具头。弯曲轨迹根据两端位置及管长近似求解。',
     [0, 0, 0],
-    [0, 0, 0]
+    [0, 0, 0],
   )
   const tint = new THREE.MeshStandardMaterial({ color: 0xd2d3d6, roughness: 0.34, metalness: 0.07 })
   const ptfe = new THREE.MeshStandardMaterial({
@@ -430,7 +500,7 @@ function busCable(root: THREE.Group, ams: THREE.Group) {
     'AMS lite 连接线',
     '连接主机背部四针接口，由主机提供电力和通信。',
     [0, 0, 0],
-    [0, 0, 0]
+    [0, 0, 0],
   )
   const tip = group(bus)
   const io = root.getObjectByName('io')
@@ -479,7 +549,7 @@ export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
       (s > 0 ? '右' : '左') + '侧送料器支架',
       '将同侧的两组送料器固定在主轴两侧。',
       [s * 54, 121, 0],
-      [s * 17, 54, 0]
+      [s * 17, 54, 0],
     )
     bridge.rotation.y = -s * 0.51
     box(bridge, [39, 45, 36], [0, 0, 0], stem, 2.7)
@@ -494,14 +564,14 @@ export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
     const { rotor, tint, reelBody } = reel(assembly, side, i, flange, wind)
     const x = side * (front > 0 ? 37 : 71),
       z = front * 28
-    const { outlet, led } = feeder(axis, i, x, z, -front * 10)
+    const { outlet, led, rollers, disk } = feeder(axis, i, x, z, -front * 10)
     const pipe = guide(ams, port, outlet, i)
     const strand = flex(axis, 0.875, tint, 12)
     const a = new THREE.Vector3(),
       b = new THREE.Vector3(),
       c = new THREE.Vector3(),
       d = new THREE.Vector3()
-    function update(length: number, active: boolean, color: string, explode: number, gap: number) {
+    function update(length: number, active: boolean, color: string, explode: number, gap: number, time: number) {
       // A volume balance gives roll radius; integrating 1/r against length
       // keeps angle deterministic while scrubbing forwards and backwards.
       const r = Math.sqrt(Math.max(36 * 36, 87 * 87 - (length * 0.875 ** 2) / (61.25 * 0.86)))
@@ -509,8 +579,10 @@ export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
       rotor.rotation.x = holder.rotation.x = turn
       reelBody.scale.set(1, r / 87, r / 87)
       tint.color.set(color)
-      led.emissiveIntensity = active ? 2.1 : 0.04
-      led.emissive.set(active ? 0x77ffc2 : 0xced3d3)
+      rollers[0].rotation.z = length / 7
+      rollers[1].rotation.z = -length / 7 + Math.PI / 18
+      disk.rotation.y = length / 7
+      led.emissiveIntensity = active ? 0.28 + 0.85 * (1 - Math.cos(time * 4.9)) : 0.7
       const axial = side * 57.5 + 24 * Math.sin(turn * 0.086)
       a.set(axial, 0, center - front * r)
       d.set(x, 68, z)
@@ -528,19 +600,26 @@ export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
     slot: number,
     colors: string[],
     explode: number,
-    frame?: Pick<Frame, 'phase' | 'ratio' | 'detached'>
+    frame?: Pick<Frame, 'phase' | 'ratio' | 'detached'>,
   ) {
     moveCable()
     const gap =
       frame?.phase === 'load'
         ? 36 * (1 - frame.ratio)
         : frame?.phase === 'unload'
-        ? 36 * frame.ratio
-        : frame?.detached
-        ? 36
-        : 0
+          ? 36 * frame.ratio
+          : frame?.detached
+            ? 36
+            : 0
     channels.forEach((channel, k) =>
-      channel(lengths[k] ?? 0, slot === k, colors[k] ?? '#efeff0', explode, k === slot ? gap : 36)
+      channel(
+        lengths[k] ?? 0,
+        slot === k && (frame?.phase === 'load' || frame?.phase === 'unload'),
+        colors[k] ?? '#efeff0',
+        explode,
+        k === slot ? gap : 36,
+        _time,
+      ),
     )
   }
   return { ams, update }

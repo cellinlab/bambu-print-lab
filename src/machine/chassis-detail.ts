@@ -191,6 +191,11 @@ export function makeDisplay(base: THREE.Group) {
   cyl(display, 9, 22, [-28, -38, 8], frame, 'x')
   cyl(display, 8, 27, [0, -10, -2], frame, 'x')
   cyl(display, 3.5, 28, [0, -10, -2], trim, 'x')
+  box(pivot, [28, 13, 7], [0, -14, -7], trim, 0.8)
+  const flex = part(pivot, 'lcd-fpc', '触摸屏排线', '金色柔性排线从转轴附近接入显示面板。', [0, 0, 0], [0, 0, 11])
+  box(flex, [16, 26, 0.35], [0, -10, 4.53], 0xca8633)
+  for (let k = -6; k <= 6; k++) box(flex, [0.37, 22, 0.22], [k, -10, 4.75], 0xffcd74)
+  box(flex, [19, 5, 1.4], [0, 3, 4.6], edge, 0.3)
   slab(pivot, 87, 60, 9, 6, 1.9, [0, 0, 0], shell, false)
   const screen = part(
     pivot,
@@ -221,7 +226,7 @@ export function makeDisplay(base: THREE.Group) {
     ctx.fill()
     ctx.fillStyle = '#f7f8fa'
     ctx.font = 'bold 17px Arial'
-    ctx.fillText(progress === 1 ? 'Completed' : progress > 0 ? 'Printing' : 'Ready', 19, 57)
+    ctx.fillText(progress === 1 ? '打印完成' : progress > 0 ? '正在打印' : '就绪', 19, 57)
     ctx.font = 'bold 34px Arial'
     ctx.fillText(Math.floor(100 * progress) + '%', 19, 106)
     ctx.fillStyle = '#505660'
@@ -246,7 +251,7 @@ export function makeDisplay(base: THREE.Group) {
       ctx.lineWidth = 3
       ctx.stroke()
     }
-    ;['Print', 'Control', 'Settings', 'Assistant'].forEach((txt, i) => {
+    ;['打印', '控制', '设置', '助手'].forEach((txt, i) => {
       const x = 40 + i * 80
       ctx.fillStyle = '#373a44'
       ctx.beginPath()
@@ -352,7 +357,7 @@ export function driveLoop(parent: THREE.Group, axis: 'x' | 'y', from: number, to
   const pulleys = [from, to].map((u) => {
     const wheel = group(parent, alongX ? [u, 0, 0] : [0, 0, u])
     const face = group(wheel)
-    if (!alongX) face.rotation.x = -Math.PI / 2
+    if (!alongX) face.rotation.y = Math.PI / 2
     cyl(face, radius, 6.4, [0, 0, 0], edge, 'z')
     cyl(face, radius * 0.85, 7.2, [0, 0, 0], steel, 'z')
     cyl(face, 4, 8, [0, 0, 0], mat(0xc89e61, 0.7, 0.3), 'z')
@@ -376,8 +381,8 @@ export function driveLoop(parent: THREE.Group, axis: 'x' | 'y', from: number, to
   const bands = [-1, 1].map((side) => {
     const map = tex.clone()
     const paint = new THREE.MeshStandardMaterial({ map, roughness: 0.7 })
-    const band = group(parent, alongX ? [center, side * radius, 0] : [side * radius, 0, center])
-    if (!alongX) band.rotation.set(0, -Math.PI / 2, -Math.PI / 2, 'ZYX')
+    const band = group(parent, alongX ? [center, side * radius, 0] : [0, side * radius, center])
+    if (!alongX) band.rotation.y = -Math.PI / 2
     box(band, [length, 1.62, 6.2], [0, 0, 0], paint)
     return (travel: number) => {
       map.offset.x = ((-side * travel) / pitch) % 1
@@ -385,6 +390,6 @@ export function driveLoop(parent: THREE.Group, axis: 'x' | 'y', from: number, to
   })
   return (travel: number) => {
     for (const advance of bands) advance(travel)
-    for (const wheel of pulleys) wheel.rotation[alongX ? 'z' : 'y'] = -travel / radius
+    for (const wheel of pulleys) wheel.rotation[alongX ? 'z' : 'x'] = (alongX ? -travel : travel) / radius
   }
 }

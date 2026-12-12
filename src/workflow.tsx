@@ -1,0 +1,414 @@
+import { useState, type ReactNode } from 'react'
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  BrushCleaning,
+  Droplet,
+  Camera,
+  ChevronsRight,
+  CircleDot,
+  Cone,
+  Crosshair,
+  Fan,
+  Gauge,
+  Grid2X2,
+  House,
+  MoveHorizontal,
+  Printer,
+  RotateCcw,
+  ScanLine,
+  Scissors,
+  Thermometer,
+  Unplug,
+  Waypoints,
+  StepForward,
+  type LucideIcon,
+} from 'lucide-react'
+import {
+  type Job,
+  type Frame,
+  firstLoadMM,
+  type Mark,
+  type Phase,
+  type PrintSettings,
+  stockArea,
+  phases,
+  density,
+} from './sim/motion'
+import type { View } from './studio'
+import './workflow.css'
+
+export const grams = (slot: number, length: number) => length * stockArea(slot) * density(slot)
+export type Step = {
+  key: string
+  label: string
+  icon: LucideIcon
+  view: View
+  rate: number
+  fraction: number
+  list: Mark[]
+  byLayer: boolean
+}
+export function buildSteps(job: Job) {
+  const groups: { name: string; steps: Step[] }[] = []
+  const h3 = job.machine === 'h3c'
+  const marks = (p: Phase) => job.marks.filter((m) => m.phase === p)
+  const start = (p: Phase) => marks(p).filter((m) => !m.layer)
+  const print = (p: Phase) => marks(p).filter((m) => m.layer)
+  const group = (name: string) => groups.push({ name, steps: [] })
+  const add = (
+    key: string,
+    label: string,
+    icon: LucideIcon,
+    view: View,
+    list: Mark[],
+    fraction = 0.25,
+    rate = 1,
+    byLayer = false
+  ) => {
+    if (list.length) groups.at(-1)!.steps.push({ key, label, icon, view, list, fraction, rate, byLayer })
+  }
+  group('准备')
+  add('heat', '预热', Thermometer, 'all', start('heat'), 0.5, 5)
+  add('home', '归零', House, 'printer', start('home').slice(0, 1), 0.1)
+  add('startupLoad', h3 ? '首次装料' : '开机进料', CircleDot, 'ams', start('load'), 0.23)
+  add('selector', '选料拨杆', Waypoints, 'loader', h3 ? start('load').filter((m) => m.slot !== 7) : [], 0.31, 0.25)
+  add('firstTool', '首次取头', ArrowDownToLine, 'rack', start('pickup'), 0.32, 0.25)
+  add('startupPurge', '开机排废', BrushCleaning, 'follow', start('purge'), 0.75)
+  add('startupShake', '开机甩料', ChevronsRight, 'waste', start('shake'), 0.005, 0.05)
+  add('brush', '清洁喷嘴', BrushCleaning, 'tip', start('brush'), 0.68, 0.5)
+  add('level', '热床调平', ScanLine, h3 ? 'cabinet' : 'printer', start('level'), 0.3)
+  add('prime', '引料线', ArrowDownToLine, 'tip', start('prime'), 0.66, 0.25)
+  group('成型')
+  add('first', '首层', Printer, 'bed', job.observations.wall?.slice(0, 1) ?? [])
+  for (const phase of ['wall', 'skin', 'infill', 'travel', 'retract', 'recover'] as const) {
+    const pull = phase === 'retract' || phase === 'recover'
+    add(
+      phase,
+      phases[phase],
+      pull ? RotateCcw : phase === 'travel' ? MoveHorizontal : Grid2X2,
+      pull && !h3 ? 'section' : phase === 'travel' ? 'model' : 'tip',
+      job.observations[phase] ?? [],
+      0.18,
+      pull ? 0.025 : 0.25,
+      true
+    )
+  }
+  add('photo', '摄影停靠', Camera, 'printer', print('photo'), 0.55)
+  const tower = marks('tower')
+  const afterSwap = job.marks.filter(
+    (m, i) => m.phase === 'tower' && ['shake', 'raise'].includes(job.marks[i - 1]?.phase)
+  )
+  const swaps = job.changes > 0
+  if (swaps) group(h3 ? '整头切换' : '换料与清理')
+  else if (!h3) group('开机清料特写')
+  if (h3) {
+    const windows = new Map(job.heating.flat().map((w) => [w.start, w]))
+    const warm = print('pickup').flatMap((m) => {
+      const w = windows.get(m.time)
+      if (!w || m.time - w.warming < 0.1) return []
+      return [{ ...m, time: w.warming, end: m.time }]
+    })
+    add('warm', '待用头预热', Thermometer, 'rack', warm, 0.6)
+    add('lower', '整头切换', Unplug, 'follow', print('lower'), 0.03, 0.5)
+    add('dock', '归还打印头', ArrowDownToLine, 'swap', print('dock'), 0.34, 0.25)
+    add('exchange', '空车换位', MoveHorizontal, 'rack', print('exchange'), 0.52, 0.1)
+    add('pickup', '锁定打印头', Crosshair, 'swap', print('pickup'), 0.4, 0.25)
+    add('raise', '挂架回升', ArrowUpFromLine, 'rack', print('raise'), 0.13, 0.25)
+  } else {
+    add('cut', '换料', Scissors, 'follow', marks('cut').slice(0, -1), 0.45)
+    add('unload', '退料', RotateCcw, 'ams', marks('unload').slice(0, -1), 0.22, 0.5)
+    add('load', '进料', CircleDot, 'ams', print('load'), 0.31, 0.5)
+    add('purge', '冲刷排废', BrushCleaning, 'follow', print('purge'), 0.54)
+    add(
+      'melt',
+      '熔融换色',
+      Droplet,
+      'section',
+      print('purge').filter((m) => m.from !== m.slot),
+      0.14,
+      0.25
+    )
+    add('shake', '甩料', ChevronsRight, 'waste', print('shake'), 0.005, 0.05)
+    add('scraper', '甩料传动', Gauge, 'scraper', swaps ? print('shake') : start('shake'), 0.007, 0.05)
+    add('drop', '废料落点', ArrowDownToLine, 'tray', swaps ? print('shake') : start('shake'), 0.04, 0.1)
+  }
+  if (!swaps && tower.length) group('平滑延时摄影')
+  add('tower', '擦料塔', Cone, 'tower', afterSwap.length ? afterSwap : tower, 0.6, 0.5)
+  group('收尾')
+  add('lastCut', '收尾切料', Scissors, 'cut', marks('cut').slice(-1), 0.44, 0.25)
+  add('lastPull', '收尾退料', RotateCcw, 'ams', marks('unload').slice(-1), 0.21, 0.5)
+  add('park', '停靠', House, 'printer', marks('park').slice(-1), 0.38)
+  add('cool', '冷却', Fan, 'model', marks('cool'), 0.28, 5)
+  const ids = h3
+    ? swaps
+      ? ['lower', 'exchange', tower.length ? 'tower' : 'pickup']
+      : ['level', 'prime', tower.length ? 'tower' : 'first']
+    : swaps
+    ? ['cut', 'purge', tower.length ? 'tower' : 'shake']
+    : ['level', 'startupPurge', tower.length ? 'tower' : 'prime']
+  const all = groups.flatMap((g) => g.steps)
+  const shortcuts = ids.flatMap((key) => all.filter((s) => s.key === key))
+  return { groups, shortcuts }
+}
+
+export function Process({
+  settings,
+  multi,
+  save,
+}: {
+  settings: PrintSettings
+  multi: boolean
+  save: (s: PrintSettings) => void
+}) {
+  const [smooth, setSmooth] = useState(!!settings.smooth)
+  const [tower, setTower] = useState(settings.tower !== false)
+  const [load, setLoad] = useState(!!settings.preload)
+  const [flush, setFlush] = useState(settings.flush ?? 0)
+  const h3 = settings.machine === 'h3c'
+  return (
+    <div className="process">
+      <p>0.4 mm 喷嘴 · {h3 ? '九个独立打印头' : '单喷嘴，四路进料'}</p>
+      <label>
+        <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
+        平滑延时摄影
+      </label>
+      <p>逐层停靠模拟取景。为恢复喷嘴压力，单色任务也会生成擦料塔。</p>
+      <label>
+        <input
+          type="checkbox"
+          disabled={smooth}
+          checked={smooth || tower}
+          onChange={(e) => setTower(e.target.checked)}
+        />
+        按需生成擦料塔
+      </label>
+      <p>
+        {smooth
+          ? '本次逐层建塔。'
+          : !multi
+          ? '当前只有一路耗材，常规打印只画引料线。'
+          : tower
+          ? '只建到最后一次切换所在层。'
+          : '已关闭。模拟中可能少用料，未计算欠挤出缺陷。'}
+      </p>
+      {h3 ? (
+        <>
+          <label>
+            <input type="checkbox" checked={load} onChange={(e) => setLoad(e.target.checked)} />
+            模拟首次装料
+          </label>
+          <p>依次给本任务用到的打印头装料，8 号位走手动 TPU 旁路。关闭时从已装料状态开始。</p>
+        </>
+      ) : (
+        <>
+          <label>
+            换料冲刷量
+            <select aria-label="换料冲刷量" value={flush} onChange={(e) => setFlush(+e.target.value)}>
+              <option value="0">按料位组合估算</option>
+              {[135, 270, 405, 540].map((v) => (
+                <option key={v} value={v}>
+                  {v} mm³
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>仅在换料时生效。开机排废、引料线和擦料塔单独计算。自定义颜色只改外观。</p>
+        </>
+      )}
+      <button className="outline" onClick={() => save({ smooth, tower, preload: load, flush: flush || undefined })}>
+        应用并重新切片
+      </button>
+    </div>
+  )
+}
+
+export function frameHint(frame: Frame | undefined, h3: boolean) {
+  const warming = frame?.targets.findIndex((t, k) => t > 0 && k !== frame.attached && frame.temps[k] < t - 0.1) ?? -1
+  return !frame
+    ? ''
+    : h3
+    ? frame.phase === 'load'
+      ? (frame.slot === 7 ? '手动旁路' : '自动进料') +
+        ' · ' +
+        (frame.slot + 1) +
+        ' 号位 · ' +
+        Math.round(firstLoadMM[frame.slot] * frame.preload[frame.slot]) +
+        ' mm'
+      : (frame.attached < 0 ? '空车' : '打印头 ' + (frame.attached + 1)) +
+        (warming >= 0 ? ' · ' + (warming + 1) + ' 号预热中' : '')
+    : frame.phase === 'purge' && frame.flush
+    ? Math.round(frame.flush.amount) +
+      ' / ' +
+      Math.round(frame.flush.volume) +
+      ' mm³ · ' +
+      (frame.flow > 0
+        ? '挤出 ' + frame.flow.toFixed(1) + ' mm³/s'
+        : frame.feed === 0
+        ? '风扇冷却定形'
+        : frame.feed < 0
+        ? '回抽'
+        : '复位进料')
+    : ['unload', 'load', 'retract', 'recover'].includes(frame.phase)
+    ? '料盘 ' +
+      (frame.slot + 1) +
+      ' · ' +
+      (frame.feed > 0 ? '送丝 ' : '回抽 ') +
+      Math.abs(frame.feed).toFixed(1) +
+      ' mm/s'
+    : ''
+}
+
+export function StepList({
+  job,
+  steps,
+  event,
+}: {
+  job: Job
+  steps: ReturnType<typeof buildSteps>
+  event: (step: Step) => void
+}) {
+  const h3 = job.machine === 'h3c'
+  return (
+    <>
+      <p>
+        {job.layers.length} 层 · {job.changes} 次{h3 ? '换头' : '换料'} · 预计用料{' '}
+        {job.used.reduce((sum, l, i) => sum + grams(i, l), 0).toFixed(2)} g
+      </p>
+      <p className="usage">
+        引料线约 {job.primeMass.toFixed(3)} g{job.waste > 0 && ' · 排废约 ' + (job.waste * 0.00124).toFixed(2) + ' g'}
+        {job.towerVolume > 0 && ' · 擦料塔约 ' + job.towerMass.toFixed(2) + ' g'}
+      </p>
+      <p className="usage">再点同一步骤可跳到下一次。成型路径每层选一段观察。</p>
+      {steps?.groups.map((g) => (
+        <div key={g.name}>
+          <h3 className="group-title">{g.name}</h3>
+          <div className="events">
+            {g.steps.map((step) => (
+              <button key={step.key} className="jump" onClick={() => event(step)}>
+                <step.icon />
+                <span>{step.label}</span>
+                <small>
+                  {step.list.length} {step.byLayer ? '层' : '次'}
+                </small>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
+  )
+}
+export function Layers({
+  job,
+  frame,
+  status,
+  jump,
+  step,
+  seek,
+  go,
+}: {
+  job: Job
+  frame?: Frame
+  status: string
+  jump: (layer: number) => void
+  step: (dir: number) => void
+  seek: (time: number) => void
+  go: (v: View) => void
+}) {
+  const h3 = job.machine === 'h3c',
+    time = frame?.time ?? 0,
+    layer = frame?.layer ?? 0
+  const [layerField, setLayerField] = useState(String(Math.max(1, layer)))
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          jump(Number(layerField))
+        }}
+      >
+        <label>
+          跳转到第{' '}
+          <input
+            type="number"
+            min={1}
+            max={job?.layers.length}
+            required
+            value={layerField}
+            onChange={(e) => setLayerField(e.target.value)}
+          />{' '}
+          层
+        </label>
+        <button className="outline">跳转</button>
+      </form>
+      <p className="coords">
+        X {((frame?.x ?? 0) + (h3 ? 165 : 128)).toFixed(2)}　Y {((frame?.y ?? 0) + (h3 ? 160 : 128)).toFixed(2)}　Z{' '}
+        {(frame?.z ?? 112).toFixed(2)} mm
+      </p>
+      <p>
+        {status} · 第 {layer} 层 · {frame?.beads ?? 0} / {job?.count} 段挤出
+      </p>
+      <div className="row">
+        <button className="outline" onClick={() => step(-1)}>
+          <StepForward style={{ transform: 'rotate(180deg)' }} />
+          上一段
+        </button>
+        <button className="outline" onClick={() => go('tip')}>
+          跟随喷嘴
+        </button>
+        <button className="outline" onClick={() => step(1)}>
+          下一段
+          <StepForward />
+        </button>
+      </div>
+      <div className="row step-row">
+        <button className="link" onClick={() => seek(time - 0.05)}>
+          −50 ms
+        </button>
+        <button className="link" onClick={() => seek(time - 0.005)}>
+          −5 ms
+        </button>
+        <output title="模拟秒数">{time.toFixed(3)} s</output>
+        <button className="link" onClick={() => seek(time + 0.005)}>
+          +5 ms
+        </button>
+        <button className="link" onClick={() => seek(time + 0.05)}>
+          +50 ms
+        </button>
+      </div>
+      <div className="row step-row">
+        <button className="link" onClick={() => go('paths')}>
+          仅看打印件
+        </button>
+        <button className="link" onClick={() => go(h3 ? 'rack' : 'scraper')}>
+          {h3 ? '九头挂架' : '甩料传动'}
+        </button>
+      </div>
+    </>
+  )
+}
+
+export function Metric({
+  icon,
+  label,
+  value,
+  unit,
+}: {
+  icon: ReactNode
+  label: string
+  value: string | number
+  unit: string
+}) {
+  return (
+    <div className="metric">
+      {icon}
+      <div>
+        <small>{label}</small>
+        <strong>
+          {value} <span>{unit}</span>
+        </strong>
+      </div>
+    </div>
+  )
+}

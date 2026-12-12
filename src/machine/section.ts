@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { box, cyl, group, mat, tube } from './kit'
-import { C, type Frame, type Job } from '../sim/motion'
+import { mixFraction } from '../sim/flush'
+import { type Frame } from '../sim/motion'
 
 // Sectional teaching view in toolhead coordinates. The channel and melt front
 // are an illustration. They are not a reconstruction of a manufacturer's die.
@@ -157,7 +158,7 @@ export function createSection(scene: T.Scene) {
   )
   cut.add(melt)
   const last = new T.Color()
-  function update(frame: Frame | undefined, job: Job | undefined, colors: string[]) {
+  function update(frame: Frame | undefined, colors: string[]) {
     cut.position.set(frame?.x ?? 0, 76 + (frame?.z ?? 112), 0)
     const slot = frame?.slot ?? 0
     const length = frame?.lengths.reduce((a, b) => a + b, 0) ?? 0
@@ -178,20 +179,12 @@ export function createSection(scene: T.Scene) {
     heat.emissiveIntensity = T.MathUtils.smoothstep(frame?.nozzle ?? 22, 110, 245) * 0.35
     core.color.copy(incoming.color)
     liquid.color.copy(incoming.color)
-    if (job && frame && (frame.phase === 'load' || frame.phase === 'purge')) {
-      const mark = job.marks.find((m) => m.phase === 'purge' && m.end >= frame.time)
-      if (mark) {
-        last.set(colors[mark.from])
-        const index = frame.index
-        const data = job.data
-        // The first 57 mm³ of flushing pushes the plug from the previous color.
-        const disp = frame.phase === 'load' ? 0 : Math.max(0, frame.time - mark.time)
-        const flowing = frame.phase === 'purge' && data[index + C.vol] > 0
-        const fraction = T.MathUtils.clamp(disp / (mark.end - mark.time), 0, 1)
-        core.color.copy(last).lerp(incoming.color, T.MathUtils.smoothstep(fraction, 0, 0.32))
-        liquid.color.copy(last).lerp(incoming.color, T.MathUtils.smoothstep(fraction, 0.1, 0.65))
-        liquid.roughness = flowing ? 0.2 : 0.35
-      }
+    if (frame?.flush) {
+      const { from, amount, volume } = frame.flush
+      last.set(colors[from])
+      core.color.copy(last).lerp(incoming.color, mixFraction(amount * 1.7, volume))
+      liquid.color.copy(last).lerp(incoming.color, mixFraction(amount, volume))
+      liquid.roughness = frame.flow > 0 ? 0.2 : 0.35
     }
   }
   return { cut, update }

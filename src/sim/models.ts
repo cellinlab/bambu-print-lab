@@ -1,5 +1,5 @@
 import { benchy } from './model-benchy'
-import { bridge, penguin, vase, xyz } from './model-library'
+import { bridge, koi, penguin, spectrum, vase, xyz } from './model-library'
 import type { Section } from './slice-geometry'
 import { layerCount, sampleZ, sliceSections, type Path } from './slice-paths'
 
@@ -89,5 +89,31 @@ export const models: PrintModel[] = [
     },
     bridge,
     [4.8, 7.8, 10.8, 13.8]
+  ),
+]
+
+// The original six remain available on both printers. The extra built-ins
+// address physical PrintTool positions, including the TPU bypass at index 7.
+export const h3Models: PrintModel[] = [
+  ...models,
+  analytic(
+    {
+      id: 'spectrum',
+      name: '九色刻度环',
+      description: '九枚独立色样，带凸字、穿孔和四级凸纹。8 号 TPU 单独成型。',
+      size: [98, 98, 2.6],
+      slots: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    },
+    spectrum
+  ),
+  analytic(
+    {
+      id: 'koi',
+      name: '八色锦鲤浮雕',
+      description: '双色水纹、锦鲤和荷花分层起伏，同层换头，跳过 8 号 TPU。',
+      size: [80, 80, 3.6],
+      slots: [0, 1, 2, 3, 4, 5, 6, 8],
+    },
+    koi
   ),
 ]

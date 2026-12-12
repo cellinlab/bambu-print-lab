@@ -17,6 +17,7 @@ import {
   type Phase,
 } from '../src/sim/motion'
 import { deposits } from '../src/sim/plastic'
+import { rackContact, releaseX, scraperX } from '../src/sim/flush'
 
 // The second layer requests the loaded material last. It should be printed
 // first, saving a swap. The fourth layer needs no more changes or prime tower.
@@ -237,7 +238,7 @@ test('startup probes the sheet, lays the front prime line and builds the tower o
       assert.ok(Math.abs(p[C.x]) + width / 2 <= 128 && Math.abs(p[C.y]) + width / 2 <= 128)
       if (phase === 'prime') {
         near(p[C.z], h)
-        assert.ok(p[C.y] < -120)
+        near(p[C.y], -127.5)
       }
       if (phase === 'tower') {
         assert.ok(Math.abs(p[C.x] - towerXY[0]) <= 13 && Math.abs(p[C.y] - towerXY[1]) <= 10)
@@ -251,9 +252,81 @@ test('startup probes the sheet, lays the front prime line and builds the tower o
     }
   }
   assert.equal(probes.size, 25)
-  assert.ok(primeLength > 200 && towerLength > 3 * 2 * (26 + 20))
+  near(primeLength, 45)
+  assert.ok(towerLength > 3 * 2 * (26 + 20))
   assert.deepEqual([...towerLayers], [1, 2, 3])
   assert.ok(!rows(mono).some((m) => m.phase === 'tower'))
+  near(mono.towerVolume, 0)
+  near(mono.auxVolume, mono.primeVolume)
+  // A1 20260513 X108 → X153, centred on the sheet in our coordinate frame.
+  for (const print of [job, mono, plan([[paths[0][1]]], h)]) {
+    const bars = rows(print).filter(({ row, phase }) => phase === 'prime' && row[C.vol] > 0)
+    assert.deepEqual(
+      bars.map(({ prev, row }) => [prev[C.x], row[C.x], row[C.peak]]),
+      [
+        [-20, 0, 35],
+        [0, 5, 30],
+        [5, 10, 120],
+        [10, 15, 30],
+        [15, 20, 120],
+        [20, 25, 30],
+      ]
+    )
+    assert.ok(bars.every(({ row }) => row[C.layer] === 0 && row[C.time] <= print.first))
+    near(print.primeVolume, 45 * h * (width - h * (1 - Math.PI / 4)))
+    if (!print.changes) assert.ok(!print.marks.some((m) => m.phase === 'tower'))
+  }
+})
+
+test('smooth timelapse parks at the scraper between layers and needs a full-height scaffold', () => {
+  const bare = plan(paths, h, undefined, { tower: false, smooth: false })
+  near(bare.towerVolume, 0)
+  assert.ok(!bare.marks.some((m) => m.phase === 'tower'))
+  assert.deepEqual([...objectLines(bare)], [...objectLines(job)])
+  near(bare.waste, job.waste)
+  for (const original of [job, mono]) {
+    const timed = plan(paths, h, original === mono ? 1 : undefined, { tower: false, smooth: true })
+    assert.equal(original.smooth, false)
+    assert.equal(timed.smooth, true)
+    assert.ok(!original.marks.some((m) => m.phase === 'photo'))
+    assert.deepEqual([...objectLines(timed)], [...objectLines(original)])
+    assert.equal(timed.changes, original.changes)
+    near(timed.waste, original.waste)
+    near(timed.primeVolume, original.primeVolume)
+    assert.ok(timed.towerVolume > original.towerVolume && timed.duration > original.duration)
+    const towerLayers = timed.marks.filter((m) => m.phase === 'tower').map((m) => m.layer)
+    assert.deepEqual([...new Set(towerLayers)], [1, 2, 3, 4])
+    assert.deepEqual(
+      timed.marks.filter((m) => m.phase === 'photo').map((m) => m.time),
+      timed.layers.slice(1)
+    )
+    const steps = rows(timed)
+    const photos = steps.filter(({ phase }) => phase === 'photo')
+    const shutter = photos.filter(({ row }) => !row[C.length] && !row[C.feed])
+    assert.deepEqual(
+      shutter.map(({ row }) => row[C.layer]),
+      [2, 3, 4]
+    )
+    for (const { row, dt } of shutter) {
+      near(dt, 0.3)
+      near(row[C.x], wasteX)
+      near(row[C.y], 0)
+      near(row[C.z], (row[C.layer] - 1) * h + 0.4)
+    }
+    assert.deepEqual(
+      photos.filter(({ row }) => row[C.feed]).map(({ row }) => row[C.feed]),
+      [-0.8, 0.8, -0.8, 0.8, -0.8, 0.8]
+    )
+    for (const [slot, length] of timed.used.entries()) {
+      const added = steps.filter(
+        ({ row, phase }) => phase === 'tower' && row[C.slot] === slot && (original === mono || row[C.layer] === 4)
+      )
+      near(
+        (length - original.used[slot]) * filamentArea,
+        added.reduce((v, { row }) => v + row[C.vol], 0)
+      )
+    }
+  }
 })
 
 test('AMS changes cut and withdraw the active material before loading, purging, shaking and priming', () => {
@@ -265,30 +338,180 @@ test('AMS changes cut and withdraw the active material before loading, purging, 
       [1, 0, 2],
       [2, 2, 0],
       [3, 0, 1],
+      [3, 1, 1],
       [3, 1, 3],
     ]
   )
   const actions = job.marks.filter((m) => ['cut', 'unload', 'load', 'purge', 'shake', 'tower'].includes(m.phase))
-  for (const mark of purges.slice(1)) {
-    const k = actions.indexOf(mark),
-      sequence = actions.slice(k - 3, k + 3)
-    assert.deepEqual(
-      sequence.map((m) => m.phase),
-      ['cut', 'unload', 'load', 'purge', 'shake', 'tower']
-    )
-    assert.deepEqual(
-      sequence.map((m) => m.slot),
-      [mark.from, mark.from, mark.slot, mark.slot, mark.slot, mark.slot]
-    )
-    near(sample(job, (sequence[0].time + sequence[0].end) / 2).cut, 1)
+  assert.equal(job.changes, 4)
+  assert.equal(mono.changes, 0)
+  assert.equal(actions.filter((m) => m.phase === 'shake').length, purges.length)
+  for (const phase of ['cut', 'unload', 'load']) {
+    assert.equal(actions.filter((m) => m.phase === phase).length, job.changes + 1)
+  }
+  for (const mark of purges) {
+    const shake = actions[actions.indexOf(mark) + 1]
+    assert.deepEqual([shake.phase, shake.time, shake.layer, shake.slot], ['shake', mark.end, mark.layer, mark.slot])
     const purge = sample(job, (mark.time + mark.end) / 2)
     near(purge.x, wasteX)
     near(purge.y, 0)
     assert.equal(purge.active, false)
   }
+  for (const mark of purges.filter((m) => m.from !== m.slot)) {
+    const k = actions.indexOf(mark),
+      // The 270 mm³ transition has two ejections, but only one cut and one tower visit.
+      flush = mark.from === 0 && mark.slot === 1 ? ['purge', 'shake', 'purge', 'shake'] : ['purge', 'shake'],
+      sequence = actions.slice(k - 3, k + flush.length + 1)
+    assert.deepEqual(
+      sequence.map((m) => m.phase),
+      ['cut', 'unload', 'load', ...flush, 'tower']
+    )
+    assert.deepEqual(
+      sequence.map((m) => m.slot),
+      [mark.from, mark.from, mark.slot, ...flush.map(() => mark.slot), mark.slot]
+    )
+    near(sample(job, (sequence[0].time + sequence[0].end) / 2).cut, 1)
+  }
   assert.equal(mono.marks.filter((m) => m.phase === 'purge').length, 1)
   assert.ok(mono.used.every((length, slot) => (slot === 1 ? length > 0 : length === 0)))
   assert.ok(job.duration > mono.duration && job.waste > mono.waste)
+  near(job.waste - mono.waste, 190 + 190 + 270 + 135 + job.changes * 6 * filamentArea)
+})
+
+test('A1 startup feeds 50 + 50 + 5 mm, cools the last stroke and retracts before wiping', () => {
+  const steps = rows(mono)
+  const startup = steps.filter((m) => m.phase === 'purge')
+  assert.deepEqual(
+    startup.map(({ row }) => row[C.feed]),
+    [50, 50, 5, -0.5]
+  )
+  for (const [i, { row, prev, dt }] of startup.entries()) {
+    const f = sample(mono, prev[C.time] + dt / 2)
+    near(dt, i === 3 ? 0.1 : (row[C.feed] * 60) / 200)
+    near(f.fan * 255, i < 2 ? 0 : 178)
+    near(f.wipe, 1)
+    near(row[C.vol], Math.max(0, row[C.feed]) * filamentArea)
+  }
+  near(mono.waste, 105 * filamentArea)
+  const end = mono.marks.find((m) => m.phase === 'shake')!.end
+  const recovery = steps.find((m) => m.prev[C.time] === end)!
+  assert.equal(recovery.phase, 'recover')
+  near(recovery.row[C.feed], 0.5)
+})
+
+test('A1 flush volumes follow the template pulses, conditional cooling pauses and a single final compensation', () => {
+  // Independent cases for the 135 mm³ split rule, the strict >45 mm
+  // middle-wipe threshold (filament length) and the four-section limit.
+  for (const [flush, sections, coils] of [
+    [30, 1, 1],
+    [190, 1, 1],
+    [210, 2, 1],
+    [90 * filamentArea, 2, 1],
+    [220, 2, 2],
+    [405, 3, 3],
+    [540, 4, 4],
+    [700, 4, 4],
+  ]) {
+    const print = plan([[paths[0][0]], [paths[0][1]]], h, undefined, { flush, tower: false })
+    const steps = rows(print)
+    const purges = print.marks.filter((m) => m.layer && m.phase === 'purge')
+    const shakes = print.marks.filter((m) => m.layer && m.phase === 'shake')
+    assert.equal(print.changes, 1)
+    assert.equal(purges.length, coils)
+    assert.equal(shakes.length, coils)
+    for (const [i, purge] of purges.entries()) {
+      assert.equal(purge.from, i === 0 ? 0 : 2)
+      assert.equal(purge.slot, 2)
+      assert.equal(purge.end, shakes[i].time)
+      const strokes = steps.filter(
+        (m) => m.phase === 'shake' && m.prev[C.time] >= purge.end && m.row[C.time] <= shakes[i].end
+      )
+      assert.equal(strokes.length, i === coils - 1 ? 8 : 6)
+      if (i + 1 < coils) assert.equal(shakes[i].end, purges[i + 1].time)
+    }
+    const pulses = steps.filter((m) => m.row[C.layer] && m.phase === 'purge')
+    let index = 0
+    const expectPulse = (feed: number, seconds: number, fan = 60, volume = 0) => {
+      const { row, prev, dt } = pulses[index++]
+      const f = sample(print, prev[C.time] + dt / 2)
+      near(row[C.feed], feed)
+      near(row[C.vol], volume)
+      near(f.flow, volume / seconds)
+      near(dt, seconds)
+      near(f.fan * 255, fan)
+      near(f.wipe, 1)
+      near(f.x, wasteX)
+      near(f.y, 0)
+      assert.equal(f.active, false)
+    }
+    // A1 0.4 mm 20251031, PLA F50 slow strokes and 21 mm³/s fast strokes.
+    const emit = (length: number, slow = false) =>
+      expectPulse(length, slow ? (length * 60) / 50 : (length * filamentArea) / 21, 60, length * filamentArea)
+    const length = flush / sections / filamentArea
+    for (let s = 0; s < sections; s++) {
+      if (!s) {
+        emit(Math.min(23.7, length))
+        for (let i = 0; length > 23.7 && i < 4; i++) {
+          emit(0.02 * (length - 23.7), true)
+          emit(0.23 * (length - 23.7))
+        }
+      } else {
+        for (let i = 0; i < 5; i++) {
+          emit(0.18 * length)
+          emit(0.02 * length, true)
+        }
+      }
+      // Sections 1–3 have their own retract/reload, even when last.
+      if (s < 3) {
+        expectPulse(-2, 2 / 30)
+        expectPulse(2, 2 / 5)
+      }
+      if (s === sections - 1) {
+        emit(6)
+        expectPulse(-2, 2 / 30)
+      }
+      if (s === sections - 1 || coils > 1) {
+        expectPulse(0, 3, 178)
+        assert.equal(sample(print, pulses[index - 1].row[C.time]).phase, 'shake')
+      }
+    }
+    assert.equal(index, pulses.length)
+    const recovered = steps.find((m) => m.prev[C.time] === shakes.at(-1)!.end)!
+    assert.equal(recovered.phase, 'recover')
+    near(recovered.row[C.feed], 2)
+    near(print.waste, (105 + 6) * filamentArea + flush)
+    const deposited = steps.reduce((v, m) => v + (depositsOnly.has(m.phase) ? m.row[C.vol] : 0), 0)
+    near(print.used.reduce((a, b) => a + b, 0) * filamentArea, print.waste + deposited)
+  }
+})
+
+test('scraper follows the rack on every fast outward and slow return stroke, clipping at the end stops', () => {
+  near(wasteX, -48.2 - 128)
+  const shakes = job.marks.filter((m) => m.phase === 'shake')
+  const strokes = rows(job).filter((m) => m.phase === 'shake')
+  for (const [j, m] of shakes.entries()) {
+    const sequence = strokes.filter(({ prev, row }) => prev[C.time] >= m.time && row[C.time] <= m.end)
+    const distance = m.layer ? 10 : 19.7
+    assert.equal(sequence.length, 2 * [3, 4, 4, 3, 4, 4][j])
+    for (const [i, { row, prev, dt }] of sequence.entries()) {
+      const returning = i % 2 === 1
+      near(row[C.x], wasteX + (returning ? 0 : distance))
+      near(row[C.length], distance)
+      near(row[C.acc], 8500)
+      const triangular = Math.sqrt(8500 * distance + (row[C.start] ** 2 + row[C.end] ** 2) / 2)
+      near(row[C.peak], returning ? 50 : Math.min(m.layer ? 300 : 500, triangular))
+      near(row[C.feed], 0)
+      for (const q of [0, 0.25, 0.5, 0.75, 0.99]) {
+        const frame = sample(job, prev[C.time] + dt * q)
+        near(frame.fan * 255, 178)
+        near(frame.flow, 0)
+        near(frame.wipe, Math.max(0, 1 - (frame.x - wasteX) / 9.5))
+        near(scraperX(frame.wipe), Math.max(-14.7, 4.3 - 2 * (frame.x - wasteX)))
+      }
+    }
+  }
+  near(rackContact(wasteX - 1, wasteX), 1)
+  near(rackContact(0, wasteX), 0)
 })
 
 test('extruded volumes, purged waste and net spool feed balance independently for every channel', () => {
@@ -296,12 +519,15 @@ test('extruded volumes, purged waste and net spool feed balance independently fo
     const volumes = [0, 0, 0, 0]
     const area = print.height * (width - print.height * (1 - Math.PI / 4))
     let waste = 0,
+      tower = 0,
+      prime = 0,
       beads = 0
     for (const { phase, row: r, prev, dt } of rows(print)) {
       const vol = r[C.vol],
         slot = r[C.slot]
       const frame = sample(print, prev[C.time] + 0.5 * dt)
-      assert.ok(frame.flow >= 0 && frame.flow <= 18.000001)
+      const limit = phase === 'purge' ? 21 : 18
+      assert.ok(frame.flow >= 0 && frame.flow <= limit + 1e-6, `${phase}: ${frame.flow} mm³/s exceeds ${limit}`)
       for (let i = 0; i < 4; i++) {
         const delta = i === slot ? r[C.feed] : 0
         near(r[C.a + i] - prev[C.a + i], delta)
@@ -317,6 +543,8 @@ test('extruded volumes, purged waste and net spool feed balance independently fo
         } else {
           assert.ok(depositsOnly.has(phase))
           beads++
+          if (phase === 'tower') tower += vol
+          if (phase === 'prime') prime += vol
           near(vol, r[C.length] * area)
           near(frame.flow, frame.speed * area)
         }
@@ -327,6 +555,9 @@ test('extruded volumes, purged waste and net spool feed balance independently fo
     }
     assert.equal(beads, print.count)
     near(waste, print.waste)
+    near(tower, print.towerVolume)
+    near(prime, print.primeVolume)
+    near(tower + prime, print.auxVolume)
     const final = sample(print, print.duration)
     for (const [slot, volume] of volumes.entries()) {
       near(print.used[slot], final.lengths[slot])
@@ -373,40 +604,145 @@ test('moving the bed by +Y keeps the end of each deposited bead under the nozzle
   assert.equal(bed.children.length, 0)
 })
 
-test('purge coils fall under gravity, settle once, and disappear when rewinding before release', () => {
+test('purge coils fall under gravity, settle once, and disappear when rewinding before release', async () => {
+  const { Mesh, Color } = await import('three')
   const bed = new Group()
   const plastic = deposits(bed, job)
   const purge = job.marks.filter((m) => m.phase === 'purge')
   const pile = plastic.bin.children.filter((obj) => obj instanceof InstancedMesh)
-  const fresh = plastic.bin.children.find((obj) => !(obj instanceof InstancedMesh))
-  assert.ok(fresh)
+  const fresh = plastic.bin.getObjectByName('purge-coil')
+  const neck = plastic.bin.getObjectByName('purge-neck')
+  assert.ok(fresh instanceof Mesh && neck instanceof Mesh)
   const seek = (t: number) => {
     plastic.update(sample(job, t), colorSet, false, 0)
     return pile.reduce((n, p) => n + p.count, 0)
   }
   try {
     assert.equal(seek(0), 0)
-    assert.equal(fresh.visible, false)
+    assert.equal(fresh.visible || neck.visible, false)
     const first = purge[0]
-    assert.equal(seek((first.time + first.end) / 2), 0)
-    assert.equal(fresh.visible, true)
-    near(fresh.position.x, wasteX)
-    const step = 0.025
-    const y = [0, 1, 2].map((i) => {
-      assert.equal(seek(first.end + 0.17 + i * step), 0)
-      assert.equal(fresh.visible, true)
-      return fresh.position.y
-    })
-    near((y[0] - 2 * y[1] + y[2]) / step ** 2, -9810, 0.01)
-    assert.equal(seek(first.end + 1), 1)
+    // Only the fine strand exists before reaching the fixed cup.
+    assert.equal(seek(first.time + 0.004), 0)
+    assert.equal(neck.visible, true)
+    assert.equal(fresh.visible, false)
+    const mixed = purge.find((p) => p.from !== p.slot)!
+    assert.ok(mixed)
+    seek(mixed.end)
+    const ink = fresh.geometry.attributes.color
+    for (const [i, slot] of [
+      [0, mixed.from],
+      [ink.count - 1, mixed.slot],
+    ]) {
+      const c = new Color(colorSet[slot])
+      near(ink.getX(i), c.r, 1e-6)
+      near(ink.getY(i), c.g, 1e-6)
+      near(ink.getZ(i), c.b, 1e-6)
+    }
+    const full = fresh.geometry.drawRange.count
+    let last = 0
+    const { data } = job
+    for (let i = N; i < data.length; i += N) {
+      if (data[i + C.time] <= mixed.time || data[i + C.time] > mixed.end) continue
+      seek(data[i + C.time])
+      const next: number = fresh.geometry.drawRange.count
+      assert.ok(next >= last && next <= full)
+      if (data[i + C.vol] <= 0) assert.equal(next, last)
+      last = next
+    }
+    assert.equal(last, full)
+    // Each outgoing stroke has its own acceleration profile. Locate the
+    // instant of release from the simulated travel, independently of the coil.
+    for (const [k, mark] of purge.entries()) {
+      const middle = (mark.time + mark.end) / 2
+      assert.equal(seek(middle), k)
+      assert.ok(fresh.visible && neck.visible)
+      fresh.geometry.computeBoundingBox()
+      const box: import('three').Box3 = fresh.geometry.boundingBox!
+      const h = 76 + sample(job, middle).z
+      near(fresh.position.y + box.min.y, h - 7.8, 0.001)
+      assert.ok(fresh.position.y + box.max.y < h)
+      near(neck.position.x, wasteX)
+      near(neck.position.y, h)
+      let lo = mark.end,
+        hi = mark.end + 0.058
+      for (let i = 0; i < 38; i++) {
+        const t = (lo + hi) / 2
+        if (sample(job, t).x - wasteX < releaseX) lo = t
+        else hi = t
+      }
+      const before = lo - 0.0001,
+        after = hi + 0.0001
+      assert.equal(seek(before), k)
+      assert.equal(neck.visible, true)
+      const blade = wasteX + scraperX(rackContact(sample(job, before).x, wasteX))
+      near(fresh.position.x + box.max.x, blade - 0.3, 0.001)
+      const lastX: number = fresh.position.x
+      assert.ok(lastX < wasteX - 15)
+      assert.equal(seek(after), k)
+      assert.equal(neck.visible, false)
+      assert.ok(fresh.position.x < lastX && fresh.position.x > lastX - 0.3)
+      const step = 0.015
+      const y = [0, 1, 2].map((i) => {
+        assert.equal(seek(after + 0.012 + i * step), k)
+        assert.equal(fresh.visible, true)
+        return fresh.position.y
+      })
+      near((y[0] - 2 * y[1] + y[2]) / step ** 2, -9810, 0.01)
+      const replay = fresh.position.clone()
+      assert.equal(seek(mark.end + 0.42), k + 1)
+      seek(after + 0.012 + 2 * step)
+      assert.deepEqual(fresh.position, replay)
+    }
     assert.equal(seek(job.duration), purge.length)
     assert.equal(seek(job.duration), purge.length)
+    for (const mesh of pile) {
+      const matrix = new Matrix4()
+      for (let i = 0; i < mesh.count; ++i) {
+        mesh.getMatrixAt(i, matrix)
+        assert.ok(matrix.elements.every(Number.isFinite))
+        assert.ok(matrix.elements[12] < wasteX - 16)
+        assert.ok(matrix.elements[13] > 0)
+      }
+    }
     assert.equal(seek(first.time), 0)
     assert.equal(seek(first.time - 0.1), 0)
-    assert.equal(fresh.visible, false)
+    assert.equal(fresh.visible || neck.visible, false)
   } finally {
     plastic.dispose()
   }
+
+  // Repeated split flushes must not build an arbitrarily high column or
+  // produce NaNs when rewinding from the last event back to the first.
+  const alternating: Path[][] = Array.from({ length: 48 }, (_, layer) => [
+    {
+      kind: 'wall',
+      slot: layer % 2,
+      points: [
+        [1, 0],
+        [2, 1],
+      ],
+    },
+  ])
+  const dense = plan(alternating, h, undefined, { flush: 540 })
+  const parent = new Group()
+  const replay = deposits(parent, dense)
+  parent.add(replay.bin)
+  const heaps = replay.bin.children.filter((obj) => obj instanceof InstancedMesh)
+  try {
+    const total = dense.marks.filter((m) => m.phase === 'purge').length
+    assert.ok(total > alternating.length * 3)
+    for (const time of [dense.duration, 0, dense.duration]) {
+      replay.update(sample(dense, time), colorSet, false, 0)
+      assert.equal(
+        heaps.reduce((n, mesh) => n + mesh.count, 0),
+        time ? total : 0
+      )
+      for (const mesh of heaps) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite))
+    }
+  } finally {
+    replay.dispose()
+  }
+  assert.equal(parent.children.length, 0)
 })
 
 test('warmup, cooler probing, print and cooldown respect the thermal and feed states', () => {
