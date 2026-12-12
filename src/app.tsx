@@ -8,8 +8,6 @@ import {
   CircleHelp,
   SlidersHorizontal,
   RotateCcw,
-  Droplet,
-  Gauge,
   Grid2X2,
   House,
   Maximize,
@@ -25,11 +23,14 @@ import {
   X,
   Check,
   LoaderCircle,
-  Thermometer,
-  Crosshair,
 } from 'lucide-react'
 import { createStudio, views, type View, type Studio } from './studio'
-import { models as a1Models, h3Models, type PrintModel } from './sim/models'
+import type { PrintModel } from './sim/models'
+import { profile, supportSlot, isMachine, tpu } from './sim/profiles'
+import { library } from './sim/library'
+import { cycles } from './sim/cycles'
+import { witnessColors } from './sim/witness'
+import { MachinePicker, CycleBar, SupportInfo, roll, clockText as timecode } from './fleet'
 import {
   colorSet,
   h3Colors,
@@ -45,29 +46,36 @@ import {
 import type { Request } from './sim/worker'
 import './style.css'
 import { PartsCatalog } from './catalog'
-import { Metric, buildSteps, type Step, Process, grams, StepList, frameHint, Layers } from './workflow'
+import { MaterialPanel, SpoolDialog, Help } from './materials'
+import { buildSteps, type Step, Process, StepList, frameHint, Layers } from './workflow'
 
-const h3 = new URLSearchParams(location.search).get('machine') === 'h3c'
-const machine = h3 ? 'h3c' : 'a1'
-const amsName = h3 ? 'AMS 3H' : 'AMS lite'
-const models = h3 ? [...h3Models.slice(a1Models.length), ...a1Models] : a1Models
-const defaults = h3 ? h3Colors : colorSet
-const title = h3 ? 'H3C' : 'A1'
+const params = new URLSearchParams(location.search)
+const id = params.get('machine')
+const machine = isMachine(id) ? id : 'a1'
+const cfg = profile(machine)
+const { h3, ams: amsName, name: title } = cfg
+const models = library(machine)
+const first = models.find((m) => m.id === params.get('model')) ?? models[0]
+const defaults = (cfg.channels > 4 ? h3Colors : colorSet).slice(0, cfg.channels)
 document.title = title + ' Print Lab · 拓竹 ' + title + ' 打印仿真'
-const viewName = (v: View) => (v === 'ams' ? amsName : views[v])
-const lenses = (Object.keys(views) as View[]).filter(
-  (v) => !(h3 ? ['section', 'cut', 'waste', 'tray', 'scraper'] : ['rack', 'swap', 'loader', 'cabinet']).includes(v)
-)
-
+const viewName = (v: View) =>
+  v === 'ams' ? amsName : v === 'rack' && cfg.p3 ? '七头挂架' : v === 'waste' && cfg.core ? '清料槽' : views[v]
+const lenses = (Object.keys(views) as View[]).filter((v) => {
+  if (v === 'witness' || v === 'loader') return h3
+  if (v === 'rack' || v === 'swap') return cfg.swap
+  if (['scraper', 'tray', 'section'].includes(v)) return cfg.a
+  if (v === 'cut' || v === 'waste') return !cfg.swap
+  if (v === 'cabinet') return !cfg.a && machine !== 'p1p'
+  if (v === 'switcher') return cfg.two
+  if (v === 'bank') return machine === 'h2c'
+  return true
+})
 type Meta = Omit<PrintModel, 'slice'>
-type Menu = 'views' | 'models' | 'help' | 'layers' | 'steps' | 'process' | number | null
+type Menu = 'fleet' | 'views' | 'models' | 'help' | 'layers' | 'steps' | 'process' | number | null
 type Options = PrintSettings & { model: Meta; height: number; file?: File; mono?: number }
-const initial: Options = { machine, model: models[0], height: 0.2 }
+const initial: Options = { machine, model: first, height: 0.2 }
 const speeds = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600]
-const timecode = (t: number) =>
-  [Math.floor(t / 3600), Math.floor(t / 60) % 60, Math.floor(t % 60)].map((n) => String(n).padStart(2, '0')).join(':')
 const sizeText = (m: Meta) => m.size.map((n) => +n.toFixed(1)).join(' × ') + ' mm'
-const palette = [...colorSet, '#e3343e', '#dc6099', '#803dbc', '#265ff0', '#91d741', '#ffc419', '#8e5534', '#202124']
 const fill = (v: number) => ({ '--fill': 100 * v + '%' } as CSSProperties)
 function App() {
   const viewport = useRef<HTMLDivElement>(null),
@@ -92,18 +100,21 @@ function App() {
     [playing, setPlaying] = useState(false)
   const [thumb, setThumb] = useState(''),
     [spools, setSpools] = useState<string[]>([]),
-    [colors, setColors] = useState(defaults)
+    [colors, setColors] = useState(first.id === 'handoff' ? witnessColors : defaults),
+    [showSupport, setShowSupport] = useState(true)
+  const launch = useRef(Number(params.get('cycle')))
+  const savedColors = useRef(defaults)
   const file = useRef<HTMLInputElement>(null),
     picker = useRef<(id: string) => void>(() => {})
   const currentJob = useRef<Job | undefined>(undefined)
-  function go(v: View) {
+  function go(v: View, animate = true) {
     if (solo || part) {
       stage.current?.select('')
       setSolo(false)
       setPart('')
     }
     setView(v)
-    stage.current?.setView(v)
+    stage.current?.setView(v, animate)
     if (menu !== 'layers') setMenu(null)
   }
   function choose(id: string, only = solo) {
@@ -156,11 +167,28 @@ function App() {
     seek(i < N ? 0 : i >= job.data.length ? job.duration : (job.data[i] + job.data[i - N]) * 0.5)
   }
   const steps = useMemo(() => (job ? buildSteps(job) : undefined), [job])
+  const nodes = useMemo(() => (job ? cycles(job) : []), [job])
+  function toNode(index: number, list = nodes) {
+    const c = list[index],
+      app = stage.current
+    if (!app || !c || mode) return
+    const t = Math.max(0.001, c.time - roll)
+    clock.current.t = t
+    setFrame(app.seek(t))
+    const lens = h3 ? 'witness' : 'follow'
+    setView(lens)
+    app.setView(lens, false)
+    setMenu(null)
+    rate(1)
+    play(true)
+  }
   function event(step: Step) {
+    const resume = clock.current.playing
     const m = step.list.find((m) => m.time > (frame?.time ?? 0) + 0.0001) ?? step.list[0]
     seek(m.time + (m.end - m.time) * step.fraction)
-    go(step.view)
+    go(step.view, !resume)
     rate(step.rate)
+    if (resume) play(true)
   }
   function switchMode(next: boolean) {
     if (next === mode) return
@@ -241,14 +269,30 @@ function App() {
       }
       currentJob.current = data.job
       clock.current.t = 0
+      const match = data.meta.id === 'handoff'
+      const paint =
+        match && opt.model.id !== 'handoff'
+          ? witnessColors
+          : !match && opt.model.id === 'handoff'
+          ? savedColors.current
+          : colors
+      if (!match) savedColors.current = paint
+      else if (opt.model.id !== 'handoff') savedColors.current = colors
+      app.paint(paint)
+      setColors(paint)
+      setShowSupport(true)
       app.setJob(data.job, data.meta.size)
-      if (!spools.length) setSpools(defaults.map((_, i) => app.thumbnail(i)))
+      if (!spools.length || paint !== colors) setSpools(defaults.map((_, i) => app.thumbnail(i)))
       setThumb(app.thumbnail())
       setOpt({ ...pending, model: data.meta })
       setJob(data.job)
       setFrame(undefined)
       load(null)
-      if (view === 'tower' && !data.job.marks.some((m) => m.phase === 'tower')) go('all')
+      if (launch.current > 0) {
+        toNode(launch.current - 1, cycles(data.job))
+        launch.current = 0
+      } else if (view === 'witness' && !match && opt.model.id === 'handoff') go('all')
+      else if (view === 'tower' && !data.job.marks.some((m) => m.phase === 'tower')) go('all')
     }
     const { model, ...settings } = pending
     const request: Request = { ...settings, id: model.id }
@@ -271,6 +315,10 @@ function App() {
       if (e.code === 'KeyH') go('all')
       if (e.code === 'KeyE') switchMode(!mode)
       if (mode) return
+      if (e.code === 'KeyN' && !pending && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const next = nodes.findIndex((c) => c.time - roll > clock.current.t + 0.001)
+        toNode(next < 0 ? 0 : next)
+      }
       if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
         const dir = e.code === 'ArrowRight' ? 1 : -1
         if (e.shiftKey) step(dir)
@@ -295,10 +343,13 @@ function App() {
     ? '已完成'
     : !frame
     ? '成品预览'
-    : phases[frame.phase]
+    : phases[frame.role === 'part' ? frame.phase : frame.role]
   const number = typeof menu === 'number' ? menu : 0
   const modal = menu !== null && menu !== 'views' && menu !== 'models'
-  const hint = frameHint(frame, h3)
+  const support = opt.model.id.startsWith('support-')
+  const hint =
+    frameHint(frame, cfg.swap) ||
+    (cfg.two && frame ? (frame.attached === 1 ? '右喷嘴' : '左喷嘴') + ' · ' + (frame.slot + 1) + ' 号料' : '')
   return (
     <>
       <header>
@@ -318,12 +369,28 @@ function App() {
         </nav>
         <div className="actions">
           <div className="machine-pick" aria-label="切换打印机">
-            <a href="?machine=a1" aria-current={!h3 ? 'page' : undefined}>
+            <a href="?machine=a1" aria-current={machine === 'a1' ? 'page' : undefined}>
               A1
             </a>
             <a href="?machine=h3c" aria-current={h3 ? 'page' : undefined}>
               H3C
             </a>
+            <button
+              className="fleet-open"
+              title="选择打印机"
+              data-active={!h3 && machine !== 'a1'}
+              onClick={() => setMenu('fleet')}
+            >
+              {h3 || machine === 'a1' ? (
+                <>
+                  <span className="fleet-label">全部机型</span>
+                  <span className="fleet-mini">{title}</span>
+                </>
+              ) : (
+                machine.toUpperCase()
+              )}{' '}
+              <ChevronDown />
+            </button>
           </div>
           <button title="操作说明" onClick={() => setMenu('help')}>
             <CircleHelp />
@@ -413,6 +480,7 @@ function App() {
           )}
           {!mode ? (
             <div className="playback">
+              {!pending && <CycleBar list={nodes} time={time} jump={toNode} />}
               <div className="readout">
                 <strong>{status}</strong>
                 <span>
@@ -591,81 +659,32 @@ function App() {
                     {opt.smooth ? '平滑摄影' : opt.preload ? '首次装料' : opt.tower === false ? '已禁用塔' : '工艺设置'}
                   </button>
                 </div>
+                {support && job && (
+                  <SupportInfo
+                    model={opt.model.id}
+                    job={job}
+                    multi={multi}
+                    show={showSupport}
+                    toggle={() => {
+                      stage.current?.setSupports(!showSupport)
+                      setShowSupport(!showSupport)
+                      if (view !== 'model' && view !== 'paths') go('model')
+                    }}
+                  />
+                )}
                 {opt.model.id === 'stl' && <small className="stl-note">{opt.model.description}</small>}
               </section>
-              <section className="filament">
-                <div className="row">
-                  <h2>{amsName}</h2>
-                  <span className="state">
-                    <i />
-                    {multi ? '多色' : '单色'}
-                  </span>
-                </div>
-                <div className={h3 ? 'spools nine' : 'spools'}>
-                  {colors.map((s, i) => (
-                    <button
-                      key={i}
-                      title={'设置料盘 ' + (i + 1)}
-                      onClick={() => setMenu(i)}
-                      className={
-                        (h3 && frame?.phase !== 'load' ? frame?.attached : frame?.slot) === i
-                          ? 'active'
-                          : h3 && frame?.targets[i]
-                          ? 'warming'
-                          : ''
-                      }
-                    >
-                      {spools[i] && <img src={spools[i]} alt={s} />}
-                      <span>{i + 1}</span>
-                      {h3 && <small>{Math.round(frame?.temps[i] ?? 22)}°</small>}
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <section className="metrics">
-                <div className="row">
-                  <h2>实时参数</h2>
-                  {frame && (
-                    <button className="link" onClick={() => setMenu('layers')}>
-                      <Crosshair />
-                      坐标
-                    </button>
-                  )}
-                </div>
-                <div className="values">
-                  <Metric
-                    label={h3 && frame ? frame.slot + 1 + ' 号热端' : '热端'}
-                    icon={<Thermometer />}
-                    value={Math.round(frame?.nozzle ?? 22)}
-                    unit="°C"
-                  />
-                  <Metric
-                    label="热床"
-                    icon={
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                      >
-                        <path d="M2 17h20l-2 4H4zM6 3c-4 5 4 6 0 11M12 3c-4 5 4 6 0 11M18 3c-4 5 4 6 0 11" />
-                      </svg>
-                    }
-                    value={Math.round(frame?.bed ?? 22)}
-                    unit="°C"
-                  />
-                  <Metric label="速度" icon={<Gauge />} value={Math.round(frame?.speed ?? 0)} unit="mm/s" />
-                  <Metric label="流量" icon={<Droplet />} value={(frame?.flow ?? 0).toFixed(1)} unit="mm³/s" />
-                </div>
-              </section>
+              <MaterialPanel
+                {...{ cfg, frame, multi, support, colors, spools }}
+                onLayers={() => setMenu('layers')}
+                onSpool={setMenu}
+              />
               <section className="steps">
                 <div className="row">
                   <h2>关键步骤</h2>
                   <button
                     className="link"
                     onClick={() => {
-                      play(false)
                       setMenu('steps')
                     }}
                   >
@@ -694,11 +713,22 @@ function App() {
         <div
           role="dialog"
           aria-modal={menu !== 'layers'}
-          className={'dialog ' + (menu === 'layers' ? 'layer-dialog' : menu === 'steps' ? 'steps-dialog' : '')}
+          className={
+            'dialog ' +
+            (menu === 'layers'
+              ? 'layer-dialog'
+              : menu === 'steps'
+              ? 'steps-dialog'
+              : menu === 'fleet'
+              ? 'fleet-dialog'
+              : '')
+          }
         >
           <div className="row">
             <h2>
-              {menu === 'help'
+              {menu === 'fleet'
+                ? '选择打印机'
+                : menu === 'help'
                 ? '操作说明'
                 : menu === 'layers'
                 ? '逐层查看'
@@ -706,76 +736,35 @@ function App() {
                 ? '打印步骤'
                 : menu === 'process'
                 ? '工艺设置'
-                : '料盘 ' + (number + 1) + (number === 7 ? ' · TPU 2.85 mm' : ' · PLA 1.75 mm')}
+                : '料盘 ' +
+                  (number + 1) +
+                  (tpu(machine, number)
+                    ? ' · TPU 2.85 mm'
+                    : support && multi && number === supportSlot(machine)
+                    ? ' · 易剥离支撑料'
+                    : ' · PLA 1.75 mm')}
             </h2>
             <button title="关闭" onClick={() => setMenu(null)}>
               <X />
             </button>
           </div>
-          {menu === 'process' ? (
+          {menu === 'fleet' ? (
+            <MachinePicker machine={machine} model={opt.model.id} />
+          ) : menu === 'process' ? (
             <Process settings={opt} multi={multi} save={(s) => refresh({ ...opt, ...s })} />
           ) : menu === 'help' ? (
-            <>
-              <p>
-                拖动旋转，滚轮或双指缩放，右键拖动平移。左上角切换机位。点播放键从预热开始，点击层数跳层或逐段查看。
-              </p>
-              <p>
-                {h3
-                  ? '点击整头切换，再按播放，观察打印头归位、空车横移和取头。工艺设置中可打开首次装料，8 号为手动 TPU 旁路，其余料位为 PLA。'
-                  : '点击换料后按播放，连续观察切料、退料、进料、冲刷和甩料。挤出剖面可查看熔融区示意，甩料传动会移除外盖。'}
-              </p>
-              <p>
-                关键步骤按实际轨迹显示，重复点击跳到下一次。普通单色任务没有擦料塔，工艺设置中可模拟平滑延时摄影的逐层停靠。
-              </p>
-              <p>使用空格播放或暂停，方向键前后移动一秒，按住 Shift 逐段移动。H 回到整机，E 切换拆解。</p>
-              <p>
-                本地仿真使用近似结构和运动参数。耗时、温度、流量和换色用量为估算。仅供观察，不连接打印机。STL
-                按毫米读取，最长边大于 100 mm 时等比缩小至 100 mm，暂不生成支撑。
-              </p>
-            </>
+            <Help cfg={cfg} />
           ) : menu === 'layers' ? (
             job && <Layers job={job} frame={frame} status={status} jump={jump} step={step} seek={seek} go={go} />
           ) : menu === 'steps' ? (
             job && steps && <StepList job={job} steps={steps} event={event} />
           ) : (
-            <>
-              <div className="swatches">
-                {palette.map((c) => (
-                  <button key={c} title={c} style={{ background: c }} onClick={() => recolor(number, c)}>
-                    {colors[number] === c && <Check />}
-                  </button>
-                ))}
-              </div>
-              <div className="row">
-                <label>
-                  自定义颜色{' '}
-                  <input type="color" value={colors[number]} onChange={(e) => recolor(number, e.target.value)} />
-                </label>
-                <button className="link" onClick={() => recolor(number, defaults[number])}>
-                  还原颜色
-                </button>
-              </div>
-              <p>
-                该料盘预计用料 {((job?.used[number] ?? 0) / 1000).toFixed(2)} m，约{' '}
-                {grams(number, job?.used[number] ?? 0).toFixed(1)} g。
-              </p>
-              {h3 && (
-                <p>
-                  {number === 7 ? '手动旁路 · 从线盘底部放丝' : '自动送料'} ·{' '}
-                  {frame?.targets[number] ? '目标 ' + frame.targets[number] + ' °C' : '待机'} ·{' '}
-                  {Math.round((frame?.preload[number] ?? (opt.preload ? 0 : 1)) * 100)}% 已装入
-                </p>
-              )}
-              <p>调整颜色会同步更新线盘、导管和模型。选择单色打印会重新切片。</p>
-              <div className="row">
-                <button className="outline" onClick={() => refresh({ ...opt, mono: number })}>
-                  用此料盘单色打印
-                </button>
-                <button className="outline" onClick={() => refresh({ ...opt, mono: undefined })}>
-                  恢复模型配色
-                </button>
-              </div>
-            </>
+            <SpoolDialog
+              {...{ cfg, job, frame, number, colors, recolor }}
+              defaults={opt.model.id === 'handoff' ? witnessColors : defaults}
+              onMono={(mono) => refresh({ ...opt, mono })}
+              preload={opt.preload}
+            />
           )}
         </div>
       )}

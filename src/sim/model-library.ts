@@ -113,12 +113,12 @@ function raisedNumber(x: number, y: number, digit: number): Region {
   return union(...bars)
 }
 
-function colorChip(slot: number) {
-  const angle = Math.PI / 2 - (slot * 2 * Math.PI) / 9
+function colorChip(slot: number,count=9) {
+  const angle = Math.PI / 2 - (slot * 2 * Math.PI) / count
   const radius = 1.7
   const arc = (r: number) => {
     // A constant linear clearance leaves room for the TPU at both radii.
-    const half = Math.PI / 9 - Math.asin((1.25 + radius) / r)
+    const half = Math.PI / count - Math.asin((1.25 + radius) / r)
     return Array.from({ length: 13 }, (_, i) => polar(angle + half * (i / 6 - 1), r))
   }
   const base = offset(shape([...arc(49 - radius), ...arc(19 + radius).reverse()]), radius, true)
@@ -133,10 +133,10 @@ function colorChip(slot: number) {
   return { slot, plate, number, steps }
 }
 
-let chips: ReturnType<typeof colorChip>[] | undefined
-export function spectrum(z: number): Section {
-  chips ??= Array.from({ length: 9 }, (_, k) => colorChip(k))
-  return chips.map(({ slot, plate, number, steps }) => ({
+const chips:Partial<Record<number,ReturnType<typeof colorChip>[]>>={}
+export function spectrum(z: number,count=9): Section {
+  const ring=chips[count]??=Array.from({length:count},(_,k)=>colorChip(k,count))
+  return ring.map(({ slot, plate, number, steps }) => ({
     slot,
     area: z < 1.8 ? plate : [...number, ...steps.flatMap((step, j) => (z < 2 + 0.2 * j ? step : []))],
   }))

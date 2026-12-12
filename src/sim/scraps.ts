@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { mixFraction, ejectionTime, rackContact, releaseX, scraperX } from './flush'
-import { C, N, wasteX, type Frame, type Job, type Mark } from './motion'
+import { C, N, type Frame, type Job, type Mark } from './motion'
+import { profile, type Profile } from './profiles'
+import { rearTrack } from './box-scraps'
 
 // All lengths in mm. The A1's cup is fixed to the gantry, so unlike printed
 // paths the waste never rides along with the bed. Its base is below the tip.
@@ -23,7 +25,7 @@ function after(data: Float64Array, t: number) {
   return lo * N
 }
 
-function pulse(job: Job, m: Mark) {
+function pulse(job: Job, m: Mark, spec: Profile) {
   const { data } = job
   const start = after(data, m.time),
     end = after(data, m.end)
@@ -41,7 +43,7 @@ function pulse(job: Job, m: Mark) {
     peak = data[end + C.peak],
     u = data[end + C.start],
     v = data[end + C.end]
-  const travel = data[end + C.x] - wasteX
+  const travel = data[end + C.x] - spec.waste[0]
   let offset = ejectionTime,
     speed = 175
   if (travel >= releaseX && a > 0 && peak > 0) {
@@ -59,7 +61,10 @@ function pulse(job: Job, m: Mark) {
     }
   }
   const z = data[Math.max(0, end - N) + C.z]
-  return { m, start, total, volumes, release: m.end + offset, speed, height: 76 + z }
+  // The first stationary ejection command starts immediately after a box
+  // printer's purge. Read its actual duration from the motion table.
+  const hold = spec.core ? data[end + C.time] - m.end : 0
+  return { m, start, total, volumes, hold, release: m.end + offset, speed, height: spec.bedY + (spec.a ? z : 0) }
 }
 
 function delivered(p: ReturnType<typeof pulse>, f: Frame) {
@@ -71,7 +76,7 @@ function delivered(p: ReturnType<typeof pulse>, f: Frame) {
 
 // A volume-scaled strand buckles into alternating large and small loops.
 // Resampling by arc length makes each new ring consume the same volume.
-function wind(total: number, phase: number, ringStep: number) {
+function wind(total: number, phase: number, ringStep: number, wasteX: number) {
   const size = Math.max(0.3, Math.min(1.26, Math.cbrt(total / 135)))
   const height = Math.min(6.85, 6.45 * size)
   const turns = Math.max(2, Math.min(48, Math.round(total / (6.05 * size))))
@@ -139,7 +144,7 @@ function wind(total: number, phase: number, ringStep: number) {
         shade[k] = Math.max(0.33, shade[k] - occlusion * factor)
       }
     }
-  return { geo, growing, attr, rings, path, radius, half, x, shade, partial: -1 }
+  return { geo, growing, attr, rings, path, radius, half, x, wasteX, shade, partial: -1 }
 }
 type Coil = ReturnType<typeof wind>
 
@@ -251,13 +256,13 @@ function lowPoint(geo: T.BufferGeometry, rotation: T.Euler) {
   for (let i = 0; i < p.count; i++) low = Math.min(low, m[1] * p.getX(i) + m[5] * p.getY(i) + m[9] * p.getZ(i))
   return -low
 }
-const launchX = (coil: Coil, contact: number) => Math.min(coil.x, wasteX + scraperX(contact) - 0.3 - coil.half.x)
-const atLip = rackContact(wasteX + releaseX, wasteX)
+const launchX = (coil: Coil, contact: number) => Math.min(coil.x, coil.wasteX + scraperX(contact) - 0.3 - coil.half.x)
+const atLip = rackContact(releaseX, 0)
 const fallTime = (speed: number, h: number) =>
   (speed + Math.sqrt(speed * speed + 2 * gravity * Math.max(0, h))) / gravity
 
 type Contact = { x: number; y: number; z: number; r: number }
-function makePile() {
+function makePile(spec: Profile) {
   const cells = new Map<string, Contact[]>()
   const cell = 14
   let bulk = 0
@@ -266,10 +271,14 @@ function makePile() {
     // Generate launch parameters once. Seeking never mutates random state.
     let seed = ((p.start + 117) * 214013) >>> 0
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-    const y0 = p.height + bottom + coil.half.y,
-      x0 = launchX(coil, atLip)
-    const rise = 48 + random() * 87,
-      speed = Math.max(220, p.speed * 1.83)
+    // In the pile solver the first axis points back towards the machine.
+    // Rotate these coordinates for the rear chute after resolving contacts.
+    const track = spec.core ? rearTrack(spec, p.hold, coil.half.y) : undefined
+    const y0 = track?.height ?? p.height + bottom + coil.half.y,
+      x0 = track?.z ?? launchX(coil, atLip)
+    const rise = track?.vertical ?? 48 + random() * 87,
+      speed = track?.forward ?? Math.max(220, p.speed * 1.83)
+    const release = track ? p.m.end + track.duration : p.release
     const spin = new T.Euler((random() - 0.5) * 5.2, (random() - 0.5) * tau, Math.PI * (1.03 + random() * 1.9))
     const r = Math.min(6, 0.87 * Math.max(coil.half.x, coil.half.z))
     const floor = lowPoint(coil.geo, spin) + 0.04
@@ -310,9 +319,13 @@ function makePile() {
     cells.get(id)!.push(landing)
     const duration = fallTime(rise, y0 - landing.y)
     const bounceSpeed = (duration * gravity - rise) * 0.115
-    const rest = p.release + duration + (2 * bounceSpeed) / gravity
-    const matrix = new T.Matrix4().makeRotationFromEuler(spin).setPosition(landing.x, landing.y, landing.z)
-    return { x0, y0, landing, rise, spin, duration, bounceSpeed, rest, matrix }
+    const rest = release + duration + (2 * bounceSpeed) / gravity
+    const origin = new T.Vector3(track?.x ?? x0, y0, track?.z ?? 0.65)
+    const target = track
+      ? new T.Vector3(track.x + landing.z - 0.65, landing.y, landing.x)
+      : new T.Vector3(landing.x, landing.y, landing.z)
+    const matrix = new T.Matrix4().makeRotationFromEuler(spin).setPosition(target)
+    return { origin, target, track, release, rise, spin, duration, bounceSpeed, rest, matrix }
   }
 }
 
@@ -348,8 +361,8 @@ function makeShadow(root: T.Group) {
   function set(center: T.Vector3, p: ReturnType<typeof pulse>, coil: Coil, progress: number) {
     const k = 0.5 + 0.75 * smooth(progress, 0, 0.4),
       r = k * coil.half.x
-    const left = Math.max(wasteX - 16.24, center.x - r),
-      right = Math.min(wasteX + 5.7, center.x + r)
+    const left = Math.max(coil.wasteX - 16.24, center.x - r),
+      right = Math.min(coil.wasteX + 5.7, center.x + r)
     mesh.visible = right > left && progress > 0
     mesh.scale.set(Math.max(0, right - left), 2 * k * coil.half.z, 1)
     mesh.position.set((left + right) / 2, p.height + bottom + 0.04, 0.65)
@@ -366,18 +379,24 @@ function makeShadow(root: T.Group) {
 }
 
 export function scraps(job: Job) {
+  const spec = profile(job.machine)
   const root = new T.Group()
   root.name = 'purge-waste'
   const styles = new Map<string, Style>()
   const pulses = job.marks
     .filter((m) => m.phase === 'purge')
-    .map((m) => pulse(job, m))
+    .map((m) => pulse(job, m, spec))
     .filter((p) => p.total > 0)
-  const stack = makePile()
+  const stack = makePile(spec)
   const drops = pulses.map((p) => {
     const id = [p.m.from, p.m.slot, p.total.toFixed(4)].join('/')
     if (!styles.has(id)) {
-      const coil = wind(p.total, (p.m.slot + 5 * p.m.from + 1) * 1.87, Math.min(5, 3 + Math.floor(pulses.length / 500)))
+      const coil = wind(
+        p.total,
+        (p.m.slot + 5 * p.m.from + 1) * 1.87,
+        Math.min(5, 3 + Math.floor(pulses.length / 500)),
+        spec.waste[0]
+      )
       styles.set(id, { coil, from: p.m.from, to: p.m.slot, total: p.total, count: 0 })
     }
     const style = styles.get(id)!
@@ -442,7 +461,7 @@ export function scraps(job: Job) {
     const drop = drops[settled]
     shadow.mesh.visible = neck.mesh.visible = fresh.visible = false
     if (!drop || f.time <= drop.p.m.time) return
-    const { p, style, x0, y0, landing, spin, duration, rise, bounceSpeed } = drop
+    const { p, style, origin, target, track, release, spin, duration, rise, bounceSpeed } = drop
     const { coil } = style
     const amount = delivered(p, f)
     if (amount <= 0) return
@@ -451,13 +470,19 @@ export function scraps(job: Job) {
     grow(coil, progress, foot)
     fresh.geometry = coil.growing
     fresh.visible = progress > 0
-    const dt = f.time - p.release
+    const dt = f.time - release
     if (dt < 0) {
-      const contact = f.wipe
-      fresh.position.set(launchX(coil, contact), y0, 0.65)
-      fresh.rotation.set(0, 0, 0)
-      shadow.set(fresh.position, p, coil, progress)
-      neck.mesh.position.set(f.x, p.height, 0)
+      if (track) {
+        const elapsed = f.time - p.m.end
+        track.sample(elapsed, fresh.position, fresh.rotation)
+        if (elapsed >= track.detach) return
+        foot.applyEuler(fresh.rotation)
+      } else {
+        fresh.position.set(launchX(coil, f.wipe), origin.y, 0.65)
+        fresh.rotation.set(0, 0, 0)
+        shadow.set(fresh.position, p, coil, progress)
+      }
+      neck.mesh.position.set(f.x, p.height, track ? -f.y : 0)
       foot.add(fresh.position).sub(neck.mesh.position)
       if (amount < stemVolume) foot.multiplyScalar(amount / stemVolume)
       neck.update(
@@ -474,10 +499,10 @@ export function scraps(job: Job) {
       const bounce = Math.max(0, dt - duration)
       const y =
         dt < duration
-          ? y0 + rise * dt - 0.5 * gravity * dt * dt
-          : landing.y + bounceSpeed * bounce - 0.5 * gravity * bounce * bounce
-      fresh.position.set(x0 + (landing.x - x0) * t, y, 0.65 + (landing.z - 0.65) * t)
-      fresh.rotation.set(spin.x * t, spin.y * t, spin.z * t)
+          ? origin.y + rise * dt - 0.5 * gravity * dt * dt
+          : target.y + bounceSpeed * bounce - 0.5 * gravity * bounce * bounce
+      fresh.position.lerpVectors(origin, target, t).setY(y)
+      fresh.rotation.set((track?.tilt ?? 0) * (1 - t) + spin.x * t, spin.y * t, spin.z * t)
     }
   }
   function dispose() {

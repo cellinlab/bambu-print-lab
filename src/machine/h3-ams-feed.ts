@@ -25,13 +25,7 @@ function feedRoute(k: number) {
     [mainX, 688, -148],
     [mainX, 688, -70],
   ]
-  const out: V[] = [
-    [mainX, 689, 47],
-    [mainX + (endX - mainX) * 0.21, 685, 73],
-    [mainX + (endX - mainX) * 0.62, 658, 103],
-    [endX - (endX - mainX) * 0.13, 615, 122],
-    [endX, 580, 126],
-  ]
+  const offset: V = [(k - 4) * 27, 32, 12 + (k % 2) * 56]
   const spline = (points: V[]) => new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)))
   const route = new T.CurvePath<T.Vector3>()
   if (bypass) {
@@ -40,10 +34,10 @@ function feedRoute(k: number) {
         [82, 779, -97],
         [79, 728, -92],
         [98, 677, -62],
-        [120, 650, 13],
-        [128, 619, 88],
-        [endX + 7, 597, 114],
-        [endX, 580, 120],
+        [104, 644, -8],
+        [80, 659, 17],
+        [mainX, 678.5, 32],
+        [mainX, 678.5, 47],
       ])
     )
   } else {
@@ -59,24 +53,16 @@ function feedRoute(k: number) {
       ])
     )
     route.add(spline(incoming))
-    route.add(new T.LineCurve3(new T.Vector3(...incoming.at(-1)!), new T.Vector3(...out[0])))
-    route.add(spline(out))
+    route.add(new T.LineCurve3(new T.Vector3(...incoming.at(-1)!), new T.Vector3(mainX, 689, 47)))
   }
   route.arcLengthDivisions = 1000
-  // The lower flexible span deforms as the tool moves. Use its parked
-  // length so neither moving the rack nor scrubbing the job unwinds a spool.
-  const exitZ = bypass ? 120 : 126,
-    lift = 31.5 * 0.4 + 67 * 0.14
-  const lower = new T.CubicBezierCurve3(
-    new T.Vector3(endX, 580, exitZ),
-    new T.Vector3(endX, 580 - lift, exitZ),
-    new T.Vector3(endX, 548.5 + lift, 193),
-    new T.Vector3(endX, 548.5, 193)
-  )
+  // Keep the nominal feed calibration independent of hose motion.
+  // The last 63 mm run inside the PrintTool. The section below the
+  // pneumatic fitting is carried by h3-umbilical in a single span.
   const mouth = Math.sqrt((bypass ? 107 ** 2 + 40 ** 2 : 38.75 ** 2 + 96 ** 2) - 87 ** 2)
   const roof = mouth + route.getLength()
-  const tool = roof + lower.getLength()
-  return { mainX, endX, incoming, out, route, mouth, roof, tool, total: firstLoadMM[k] }
+  const tool = firstLoadMM[k] - 63
+  return { mainX, endX, incoming, offset, route, mouth, roof, tool, total: firstLoadMM[k] }
 }
 
 export const feedRoutes = Array.from({ length: 9 }, (_, k) => feedRoute(k))
@@ -209,7 +195,7 @@ export function tubes(support: T.Group, k: number, tint: T.MeshStandardMaterial)
   const { x, s, id } = row(k)
   const side = k < 5 ? -1 : 1
   const bypass = k === 7
-  const { mainX, endX, incoming, out, route, mouth, roof } = feedRoutes[k]
+  const { mainX, incoming, offset, route, mouth, roof } = feedRoutes[k]
   const guide = part(
     support,
     'h3-ams-channel-' + id,
@@ -218,7 +204,7 @@ export function tubes(support: T.Group, k: number, tint: T.MeshStandardMaterial)
       ? '默认 2.85 mm TPU 从仓底旁路垂下。常规送丝管保留在固定夹中。'
       : '白色 PTFE 引导管先经侧支架折返，再由主支架下方引向对应的打印工具。黑色线缆沿管外侧走线。',
     [0, 0, 0],
-    [(k - 4) * 27, 0, 97 + (k % 2) * 56]
+    [offset[0], 0, offset[2] + 85]
   )
   const connector = group(guide, [x, 727, s * 6])
   if (k === 4 || k === 5) connector.rotation.z = side * 0.71
@@ -246,36 +232,15 @@ export function tubes(support: T.Group, k: number, tint: T.MeshStandardMaterial)
       [mainX, 751, -21],
       [mainX + side * 5, 722, -82],
       [mainX + side * 12, 714, -118],
-      [mainX + 4, 717, -82],
-      [mainX + 4, 705, -35],
-      [mainX + 4, 705, 27],
-      [mainX + 4.1, 689, 48],
+      [mainX - 4, 717, -82],
+      [mainX - 4, 705, -35],
+      [mainX - 4, 705, 21],
+      [mainX - 4.1, 699, 36],
+      [mainX - 4.1, 699, 47],
     ],
     1.3,
     wire
   )
-  const clear = new T.MeshStandardMaterial({
-    color: '#888e95',
-    transparent: true,
-    opacity: 0.49,
-    roughness: 0.39,
-    depthWrite: false,
-  })
-  tube(guide, out, 2, clear).renderOrder = 2
-  tube(
-    guide,
-    out.map(([x, y, z]) => [x + 4.1, y, z]),
-    1.3,
-    wire
-  )
   const core = mesh(guide, new T.TubeGeometry(route, bypass ? 90 : 230, bypass ? 1.425 : 0.875, 9, false), tint)
-  const fill = advancingCore(core, k, mouth, roof)
-  for (const i of [1, 3]) {
-    const [cx, cy, cz] = out[i]
-    const loop = box(guide, [9.5, 4.8, 5.5], [cx + 1.8, cy, cz], graphite, 1.4)
-    loop.rotation.x = i === 1 ? -1.06 : -0.15
-    loop.rotation.z = (k - 4) * 0.14
-  }
-  cyl(guide, 2.47, 3.6, [endX, 582, 126], gray)
-  return fill
+  return advancingCore(core, k, mouth, roof)
 }

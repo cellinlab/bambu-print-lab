@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Frame } from '../sim/motion'
 import { joinPlastics } from './h3-ams-parts'
 import { advancingCore, feedRoutes, loadedDistance } from './h3-ams-feed'
-import { flex } from './head'
+import { createUmbilical } from './h3-umbilical'
 import { box, cyl, group, label, part, screw, tube } from './kit'
 
 import {
@@ -36,7 +36,7 @@ function shroud(carriage: T.Group, sign: number) {
     'h3-tool-cover-' + (sign < 0 ? 'l' : 'r'),
     (sign < 0 ? '左' : '右') + '侧工具头外罩',
     sign > 0 ? '上方为窄槽，下部为热端风扇进气口。' : '后部三角窗减重，侧板包覆传动部件。',
-    [sign * 21, 0, 0],
+    [sign * 23, 0, 0],
     [sign * 84, 43, 0]
   )
   const face = new T.Shape()
@@ -83,6 +83,10 @@ function shroud(carriage: T.Group, sign: number) {
     cyl(side, 1.7, 0.9, [sign * 2.5, cy, cz], dark, 'x', 14)
     cyl(side, 0.82, 0.7, [sign * 2.8, cy, cz], inset, 'x', 6)
   }
+  // Recesses behind the open truss are in shadow, with a bearing boss visible
+  // through each window from the rear chamber camera.
+  box(side, [1.2, 49, 15], [-sign * 4, 54, -48], inset, 0.5)
+  for (const cy of [40, 66]) cyl(side, 2.5, 1.9, [-sign * 3.5, cy, -51], satin, 'x')
   for (const cy of [24, 79]) {
     cyl(side, 6.5, 6.4, [0, cy, -34], graphite, 'x')
     cyl(side, 5.3, 6.8, [0, cy, -34], steel, 'x')
@@ -123,21 +127,21 @@ function makeCarriage(carriage: T.Group) {
     [0, 12, -64]
   )
   box(back, [42, 84, 21], [0, 56, -24], frame, 2.9)
-  box(back, [43, 81, 6], [0, 55, -59], graphite, 1.7)
-  box(back, [38, 10, 41], [0, 93, -38], frame, 2.1)
+  box(back, [48, 82, 6], [0, 55, -59], graphite, 1.7)
+  box(back, [44, 10, 41], [0, 93, -38], frame, 2.1)
   box(back, [23, 6, 14], [0, 97, -47], dark, 1.7)
   cyl(back, 5, 7, [0, 101.5, -48], dark, 'y', 20)
   cyl(back, 4.2, 1.12, [0, 100.4, -48], satin, 'y', 20)
-  box(back, [37, 11, 42], [0, 17, -38], frame, 2)
+  box(back, [44, 11, 42], [0, 17, -38], frame, 2)
   box(back, [36, 73, 7], [0, 55, -13.6], dark, 2)
   // Service cover with moulded vents on the chamber side.
-  box(back, [39, 78, 1], [0, 55, -62.34], frame, 0.84)
+  box(back, [47, 81, 1], [0, 55, -62.34], frame, 0.84)
   for (const s of sides) {
-    box(back, [1.5, 73, 1], [s * 18, 55, -62.9], satin, 0.46)
-    for (const y of [20, 90]) cap(back, s * 15.5, y, -63, -1, 1.3)
+    box(back, [1.5, 73, 1], [s * 21.5, 55, -62.9], satin, 0.46)
+    for (const y of [20, 90]) cap(back, s * 19, y, -63, -1, 1.3)
   }
   for (let k = 0; k < 7; ++k)
-    for (let j = -3; j <= 3; ++j) box(back, [2, 1.72, 0.53], [j * 3.8, 63 + k * 3.53, -62.94], inset, 0.36)
+    for (let j = -4; j <= 4; ++j) cyl(back, 1.01, 0.6, [j * 4.05, 56 + k * 4.44, -62.94], inset, 'z', 12)
   box(back, [34, 5, 23], [0, 95, -15], frame, 1.7)
   for (const y of [24, 79]) cyl(back, 7, 43, [0, y, -34], satin, 'x')
   for (const y of [35.5, 66.5]) box(back, [38, 11, 8], [0, y, -33], graphite, 1.3)
@@ -168,7 +172,7 @@ function makeCarriage(carriage: T.Group) {
     [0, -32, -22]
   )
   for (const s of sides) {
-    box(cooling, [13, 10, 49], [s * 16, 9, -28], dark, 2.5)
+    box(cooling, [14, 12, 51], [s * 16, 9, -30], dark, 2.5)
     box(cooling, [10.4, 6.2, 13], [s * 13, 6, -5], graphite, 1.5).rotation.z = s * 0.24
     box(cooling, [9.5, 2.2, 8], [s * 11, 4, -5], inset, 0.7).rotation.z = s * 0.34
     for (let i = -1; i <= 1; i++) box(cooling, [1.2, 2, 1], [s * 9.9, 4.1, i * 2.55 - 5], graphite)
@@ -272,9 +276,15 @@ function makeCarriage(carriage: T.Group) {
 
 // Nine separate hot ends travel with the material, while the paired drive
 // wheels, fans and ToolLock jaws stay on the carriage.
-function cartridge(root: T.Group, slot: number, light: T.MeshStandardMaterial, material: T.MeshStandardMaterial) {
+function cartridge(
+  root: T.Group,
+  slot: number,
+  light: T.MeshStandardMaterial,
+  material: T.MeshStandardMaterial,
+  count: number
+) {
   const id = slot + 1,
-    x = home(slot)
+    x = home(slot, count)
   const seat = group(root, [x, work + stroke, front])
 
   const body = part(
@@ -304,7 +314,7 @@ function cartridge(root: T.Group, slot: number, light: T.MeshStandardMaterial, m
   cyl(body, 1, 1.7, [0, 55, -6.42], inset, 'z', 12)
   const bypass = slot === 7
   const filRadius = bypass ? 1.425 : 0.875
-  const { roof, tool, total } = feedRoutes[slot]
+  const { tool, total } = feedRoutes[slot]
   // #8's wider idler gap shifts the drive contact 0.55 mm to the left.
   const idler = bypass ? -0.55 : 0
   const inside = tube(
@@ -404,36 +414,9 @@ function cartridge(root: T.Group, slot: number, light: T.MeshStandardMaterial, m
     [0, 0, 0],
     [0, 0, 0]
   )
-  const sleeve = new T.MeshStandardMaterial({
-    color: '#888e95',
-    transparent: true,
-    opacity: 0.51,
-    roughness: 0.53,
-    depthWrite: false,
-  })
-  const ptfe = flex(tubeBody, 2, sleeve),
-    filament = flex(tubeBody, filRadius, material),
-    cable = flex(tubeBody, 1.3, dark)
-  const fillGuide = advancingCore(filament.mesh, slot, roof, tool)
-  cyl(tubeBody, 4.1, 5, [x, 577.5, 126], graphite, 'y', 18)
-  cyl(tubeBody, 3.4, 1.3, [x, 574.4, 126], satin, 'y', 18)
-  cyl(tubeBody, 2, 7.8, [x + 4.1, 576.1, 126], dark, 'y', 16)
-  const clips = [0.15, 0.81].map((t) => {
-    const holder = group(tubeBody)
-    box(holder, [8.27, 2.45, 4.64], [0, 0, 0], dark, 0.78)
-    if (bypass) box(holder, [4.37, 2.45, 6.56], [-1.9, 0, -4.52], dark, 0.78)
-    return { holder, t }
-  })
-  const a = new T.Vector3(),
-    b = a.clone(),
-    c = a.clone(),
-    d = a.clone()
-  const tangent = new T.Vector3(),
-    lateral = tangent.clone(),
-    normal = tangent.clone(),
-    axis = new T.Vector3(1, 0, 0)
-  const rotation = new T.Matrix4()
-  return (f: Frame, attached: number, rack: number, colors: string[]) => {
+  const bundle = createUmbilical(tubeBody, slot, material, count === 7)
+  const socket = new T.Vector3()
+  return (f: Frame, attached: number, rack: number, colors: string[], explode: number) => {
     const taken = attached === slot
     if (taken) seat.position.set(f.x, work, -f.y)
     else seat.position.set(x, work + stroke * (1 - rack), front)
@@ -451,59 +434,30 @@ function cartridge(root: T.Group, slot: number, light: T.MeshStandardMaterial, m
     blade.position.x = -cut * 3.2
     // Work in root-local coordinates so the same routing survives exploded
     // views, camera work and moving the entire printer in the scene.
-    a.copy(seat.position).add(body.position)
-    a.y += 97.5
-    a.add(cutter.position)
-    d.set(x, 580, 126)
-    const run = Math.hypot(d.z - a.z, d.x - a.x)
-    const lift = Math.min(76, Math.abs(d.y - a.y) * 0.4 + run * 0.14)
-    b.copy(a)
-    b.y += lift
-    c.copy(d)
-    c.y -= Math.min(lift, 40)
-    if (bypass) {
-      d.z -= 6
-      c.z -= 6
-    }
-    filament.set(d, c, b, a)
+    socket.copy(seat.position).add(body.position).add(cutter.position)
+    socket.y += 97.5
     const mm = loadedDistance(f, slot)
-    fillGuide(f, mm)
+    bundle(socket, f, mm, explode)
     fillHead(f, mm)
-    if (bypass) {
-      a.z += 5.6
-      b.z += 5.6
-      d.z += 6
-      c.z += 6
-    }
-    ptfe.set(a, b, c, d)
-    for (const { holder, t } of clips) {
-      ptfe.bezier.getPoint(t, holder.position)
-      holder.position.x += 2.05
-      ptfe.bezier.getTangent(t, tangent)
-      normal.crossVectors(axis, tangent).normalize()
-      lateral.crossVectors(tangent, normal).normalize()
-      holder.quaternion.setFromRotationMatrix(rotation.makeBasis(lateral, tangent, normal))
-    }
-    for (const point of [a, b, c, d]) point.x += 4.1
-    cable.set(a, b, c, d)
   }
 }
 
 // Nine through-windows in a single moulded bezel. In inspection mode only the
 // obstructing trim and the central carrier beam are suppressed.
-function facade(root: T.Group) {
+function facade(root: T.Group, count: number, delta: number) {
+  const edge = 196 - delta
   const panel = part(
     root,
     'h3-rack-fascia',
-    '九位停靠窗',
+    count === 7 ? '七位停靠窗' : '九位停靠窗',
     '通过编号窗口查看橙色导向槽和升降架。',
     [0, 436, 221],
     [0, 92, 330]
   )
   const shape = new T.Shape()
-  shape.moveTo(-196, 1).lineTo(196, 1).lineTo(196, 80).lineTo(-196, 80).closePath()
-  for (let i = 0; i < 9; i++) {
-    const x = home(i),
+  shape.moveTo(-edge, 1).lineTo(edge, 1).lineTo(edge, 80).lineTo(-edge, 80).closePath()
+  for (let i = 0; i < count; i++) {
+    const x = home(i, count),
       p = new T.Path()
     p.moveTo(x - 7, 13)
       .lineTo(x + 7, 13)
@@ -519,14 +473,14 @@ function facade(root: T.Group) {
   }
   extrude(panel, shape, 15.9, 1.35, dark)
   for (const s of sides) {
-    box(panel, [24, 80, 10], [s * 184, 41, 17], dark, 2.5)
-    box(panel, [5.1, 75, 2.8], [s * 170, 42, 17], graphite, 1)
+    box(panel, [24, 80, 10], [s * (184 - delta), 41, 17], dark, 2.5)
+    box(panel, [5.1, 75, 2.8], [s * (170 - delta), 42, 17], graphite, 1)
   }
-  box(panel, [350, 5, 5], [0, 78, 17], graphite, 1)
+  box(panel, [350 - 2 * delta, 5, 5], [0, 78, 17], graphite, 1)
   return panel
 }
 
-function makeLift(root: T.Group) {
+function makeLift(root: T.Group, delta: number) {
   const lift = part(
     root,
     'h3-rack-drive',
@@ -536,9 +490,9 @@ function makeLift(root: T.Group) {
     [0, 45, 152]
   )
   const teeth = group(lift)
-  cyl(lift, 3.6, 373, [0, 551, 212], chrome, 'x')
+  cyl(lift, 3.6, 373 - 2 * delta, [0, 551, 212], chrome, 'x')
   for (const s of sides) {
-    const x = s * 186
+    const x = s * (186 - delta)
     box(lift, [18, 148, 16], [x, 490, 212], graphite, 2)
     box(lift, [21, 32, 27], [x, 550, 211], dark, 3)
     box(lift, [17, 19, 19], [x, 422, 212], dark, 1.7)
@@ -557,24 +511,30 @@ function makeLift(root: T.Group) {
     sled,
     'h3-rack-crossbar',
     '停靠横架',
-    '九个停靠位同步升降，打印时留一个空位。',
+    '各停靠位同步升降，打印时留一个空位。',
     [0, 0, 0],
     [0, 30, 181]
   )
-  box(cross, [364, 12, 12], [0, 39, 18], graphite, 1.7)
-  box(cross, [365, 6, 10], [0, 33.5, 18], dark, 0.83)
-  box(cross, [360, 5, 9], [0, 83, 17], dark, 0.56)
+  box(cross, [364 - 2 * delta, 12, 12], [0, 39, 18], graphite, 1.7)
+  box(cross, [365 - 2 * delta, 6, 10], [0, 33.5, 18], dark, 0.83)
+  box(cross, [360 - 2 * delta, 5, 9], [0, 83, 17], dark, 0.56)
   for (const s of sides) {
-    box(cross, [16, 50, 10], [s * 177, 61, 19], dark, 2)
-    box(cross, [19, 11, 18], [s * 178, 81, 18], satin, 1)
-    for (const y of [39, 81]) cap(cross, s * 178, y, 27, 1, 1.92)
+    box(cross, [16, 50, 10], [s * (177 - delta), 61, 19], dark, 2)
+    box(cross, [19, 11, 18], [s * (178 - delta), 81, 18], satin, 1)
+    for (const y of [39, 81]) cap(cross, s * (178 - delta), y, 27, 1, 1.92)
   }
   return { sled, cross, teeth }
 }
 
-function dock(sled: T.Group, slot: number, lamp: T.MeshStandardMaterial, material: T.MeshStandardMaterial) {
+function dock(
+  sled: T.Group,
+  slot: number,
+  lamp: T.MeshStandardMaterial,
+  material: T.MeshStandardMaterial,
+  count: number
+) {
   const id = slot + 1,
-    x = home(slot)
+    x = home(slot, count)
   const carrier = part(
     sled,
     'h3-rack-seat-' + id,
@@ -646,22 +606,29 @@ function dock(sled: T.Group, slot: number, lamp: T.MeshStandardMaterial, materia
   return { mount, update }
 }
 
-export function createH3Tools(parent: T.Group) {
-  const root = group(parent)
+// SwapTek uses the same tool envelope on both sizes. Shorten only
+// the shafts, fascia and carrier, leaving the pickup pitch unchanged.
+export function createH3Tools(parent: T.Group, p3 = false) {
+  const count = p3 ? 7 : 9,
+    delta = p3 ? 38 : 0
+  const root = group(parent, [0, p3 ? -45 : 0, 0])
   const beam = group(root, [0, work, 0])
   const rails = group(beam)
-  const belts = makeBridge(rails)
-  const chain = energyChain(root)
+  const belts = makeBridge(rails, p3 ? 166 : 195)
+  const chain = energyChain(root, p3 ? 154 : 193)
   const carriage = group(beam)
   const drive = makeCarriage(carriage)
   const station = group(root)
-  const trim = facade(station)
-  const { sled, cross, teeth } = makeLift(station)
-  const lamps = Array.from({ length: 9 }, () => new T.MeshStandardMaterial({ color: '#e5ecef', emissive: '#e1f2fc' }))
+  const trim = facade(station, count, delta)
+  const { sled, cross, teeth } = makeLift(station, delta)
+  const lamps = Array.from(
+    { length: count },
+    () => new T.MeshStandardMaterial({ color: '#e5ecef', emissive: '#e1f2fc' })
+  )
   const filaments = lamps.map(() => new T.MeshStandardMaterial({ color: '#f3f3f3', roughness: 0.58 }))
   const holders = lamps.map(() => group(root))
-  const heads = lamps.map((lamp, i) => cartridge(holders[i], i, lamp, filaments[i]))
-  const seats = lamps.map((lamp, i) => dock(sled, i, lamp, filaments[i]))
+  const heads = lamps.map((lamp, i) => cartridge(holders[i], i, lamp, filaments[i], count))
+  const seats = lamps.map((lamp, i) => dock(sled, i, lamp, filaments[i], count))
   joinPlastics(root, new Set([dark, inset, graphite, orange]))
   return {
     setInspect(enabled: boolean, isolate?: number) {
@@ -672,7 +639,7 @@ export function createH3Tools(parent: T.Group) {
       trim.visible = cross.visible = !enabled
       for (const seat of seats) seat.mount.visible = !enabled
     },
-    update(frame: Frame, colors: string[], _explode: number) {
+    update(frame: Frame, colors: string[], explode: number) {
       const attached = frame.attached ?? frame.slot
       const rack = clamp(frame.rack ?? 0)
       beam.position.z = -frame.y
@@ -682,9 +649,9 @@ export function createH3Tools(parent: T.Group) {
       chain(frame.x, -frame.y)
       belts(frame.x)
       drive(frame, attached)
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < count; i++) {
         seats[i].update(frame, attached, rack)
-        heads[i](frame, attached, rack, colors)
+        heads[i](frame, attached, rack, colors, explode)
       }
     },
   }

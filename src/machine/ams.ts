@@ -381,7 +381,7 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
 
 /** Fit each flexible guide to its approximate free length. The tangent at
  * the intake and vertical departure at the head are held fixed. */
-function guide(ams: THREE.Group, inlet: THREE.Object3D, outlet: THREE.Object3D, i: number) {
+function guide(ams: THREE.Group, inlet: THREE.Object3D, outlet: THREE.Object3D, i: number, target = i <= 2 ? 737 : 825) {
   const carrier = part(
     ams,
     'ams-tube-' + i,
@@ -422,7 +422,6 @@ function guide(ams: THREE.Group, inlet: THREE.Object3D, outlet: THREE.Object3D, 
     cyl(clip, 9.7, 1.1, [0, 0, 0], graphite, 'y')
   }
   const up = new THREE.Vector3(0, 1, 0)
-  const target = i <= 2 ? 737 : 825
   const frost = new THREE.Color(0xced0d4)
   const yaw = new THREE.Quaternion()
   let lastGap = -1
@@ -503,10 +502,11 @@ function busCable(root: THREE.Group, ams: THREE.Group) {
     [0, 0, 0],
   )
   const tip = group(bus)
+  const anchor = root.getObjectByName('ams-link')
   const io = root.getObjectByName('io')
   const spine = ams.getObjectByName('ams-spine')!
   const top = group(spine, [0, -45, -135])
-  tip.rotation.y = -ams.rotation.y
+  tip.rotation.y = -ams.rotation.y + (anchor?.rotation.y ?? 0)
   cyl(tip, 6.2, 16, [0, 0, -7], graphite, 'z')
   for (let i = 0; i < 4; i++) cyl(tip, 4.6, 1.5, [0, 0, -17 - i * 2.5], stem, 'z')
   const high = flex(bus, 3.1, graphite, 24)
@@ -519,7 +519,8 @@ function busCable(root: THREE.Group, ams: THREE.Group) {
     f = new THREE.Vector3(),
     g = new THREE.Vector3()
   return () => {
-    if (io) bus.worldToLocal(io.localToWorld(tip.position.set(80, 0, -2)))
+    if (anchor) bus.worldToLocal(anchor.getWorldPosition(tip.position))
+    else if (io) bus.worldToLocal(io.localToWorld(tip.position.set(80, 0, -2)))
     else bus.worldToLocal(root.localToWorld(tip.position.set(80, 29, -182)))
     bus.worldToLocal(top.getWorldPosition(a))
     b.copy(a).add(new THREE.Vector3(0, -98, -42))
@@ -533,9 +534,13 @@ function busCable(root: THREE.Group, ams: THREE.Group) {
   }
 }
 
-export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
-  const ams = group(root, [425, 0, -25])
-  ams.rotation.y = (35 * Math.PI) / 180
+export function createAMS(
+  root: THREE.Group,
+  ports: THREE.Object3D[],
+  fit?: { x: number; yaw: number; tubes: readonly [number, number] },
+) {
+  const ams = group(root, [fit?.x ?? 425, 0, -25])
+  ams.rotation.y = ((fit?.yaw ?? 35) * Math.PI) / 180
   const axis = group(ams, [0, 180, 0])
   axis.rotation.x = slope
   createStand(ams, axis)
@@ -565,7 +570,7 @@ export function createAMS(root: THREE.Group, ports: THREE.Object3D[]) {
     const x = side * (front > 0 ? 37 : 71),
       z = front * 28
     const { outlet, led, rollers, disk } = feeder(axis, i, x, z, -front * 10)
-    const pipe = guide(ams, port, outlet, i)
+    const pipe = guide(ams, port, outlet, i, fit?.tubes[k < 2 ? 0 : 1])
     const strand = flex(axis, 0.875, tint, 12)
     const a = new THREE.Vector3(),
       b = new THREE.Vector3(),

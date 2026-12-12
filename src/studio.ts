@@ -1,7 +1,14 @@
+import { createP3Frame } from './machine/p3-frame'
+import { createP3AMS } from './machine/p3-ams'
+import { createASeries } from './machine/a-series'
+import { createCoreSeries } from './machine/core-series'
+import { createH2Series } from './machine/h2-series'
+import { createBoxAMS } from './machine/box-ams'
+import { profile } from './sim/profiles'
 import { createH3Tools } from './machine/h3-tools'
 import { createH3Frame } from './machine/h3-frame'
 import { createH3AMS } from './machine/h3-ams'
-import { h3Colors, h3TowerXY, type Machine } from './sim/motion'
+import { h3Colors, type Machine } from './sim/motion'
 import * as T from 'three'
 import { occlusion } from './occlusion'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -12,30 +19,10 @@ import { createAMS } from './machine/ams'
 import { createChassis } from './machine/chassis'
 import { batch, type V, type PartInfo } from './machine/kit'
 import { deposits } from './sim/plastic'
-import { colorSet, sample, towerXY, wasteX, type Frame, type Job } from './sim/motion'
+import { colorSet, sample, type Frame, type Job } from './sim/motion'
 
-export const views = {
-  all: '整机视角',
-  printer: '打印机',
-  follow: '自动跟拍',
-  bed: '热床俯视',
-  model: '模型特写',
-  paths: '仅看打印件',
-  tip: '喷嘴跟随',
-  section: '挤出剖面',
-  cut: '切料机构',
-  tray: '废料落点',
-  waste: '甩料器',
-  scraper: '甩料传动',
-  rack: '九头挂架',
-  swap: '换头特写',
-  cabinet: '开门观察',
-  loader: '选料机构',
-  tower: '擦料塔',
-  ams: 'AMS lite',
-  rear: '背面视角',
-}
-export type View = keyof typeof views
+import { distancesFor, type View, type Fixed } from './lenses'
+export { views, type View } from './lenses'
 const vec = (...v: V) => new T.Vector3(...v)
 function isChildOf(node: T.Object3D | null, id: string) {
   while (node) {
@@ -199,7 +186,8 @@ export function createStudio(
   machine: Machine = 'a1'
 ) {
   const h3 = machine === 'h3c'
-  const station = h3 ? h3TowerXY : towerXY
+  const cfg = profile(machine)
+  let station = cfg.tower
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(29, 1, 0.5, 5500)
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' })
@@ -222,20 +210,29 @@ export function createStudio(
   const section = createSection(scene)
   const root = new T.Group()
   scene.add(root)
-  const a1 = h3
-    ? undefined
-    : (() => {
-        const chassis = createChassis(root),
-          head = createHead(chassis.beam)
-        return { chassis, head, ams: createAMS(root, head.ports) }
-      })()
-  const h = h3
+  const open = machine === 'a1mini' || machine === 'a2l' ? createASeries(root, machine) : undefined
+  const boxed =
+    machine === 'h2s' || machine === 'h2c' || machine === 'h2d'
+      ? createH2Series(root, machine)
+      : machine === 'a1' || machine === 'a1mini' || machine === 'a2l' || machine === 'h3c' || machine === 'p3c'
+      ? undefined
+      : createCoreSeries(root, machine)
+  const boxAMS = boxed ? createBoxAMS(root, machine) : undefined
+  const a1 =
+    machine !== 'a1'
+      ? undefined
+      : (() => {
+          const chassis = createChassis(root),
+            head = createHead(chassis.beam)
+          return { chassis, head, ams: createAMS(root, head.ports) }
+        })()
+  const h = cfg.swap
     ? (() => {
-        const frame = createH3Frame(root),
-          tools = createH3Tools(root)
+        const frame = cfg.p3 ? createP3Frame(root) : createH3Frame(root),
+          tools = createH3Tools(root, cfg.p3)
         const upper = new T.Group()
         root.add(upper)
-        return { frame, tools, upper, ams: createH3AMS(upper) }
+        return { frame, tools, upper, ams: cfg.p3 ? createP3AMS(upper) : createH3AMS(upper) }
       })()
     : undefined
   if (h) {
@@ -274,8 +271,9 @@ export function createStudio(
     }
     if (node.userData.part) parts.push({ ...node.userData.part, node })
   })
+  const platform = cfg.core ? parts.find((p) => p.id === (cfg.h2 ? 'h2-bed-main' : 'core-bed'))?.node : undefined
   batch(root)
-  a1?.chassis.wiper.body.traverse((o) => o.layers.enable(1))
+  parts.find((p) => p.id === 'wiper')?.node.traverse((o) => o.layers.enable(1))
   scene.traverse((o) => {
     if (o instanceof T.Light) o.layers.enable(1)
   })
@@ -287,18 +285,20 @@ export function createStudio(
     selected = '',
     solo = false,
     mode = false
-  let colors = h3 ? h3Colors : colorSet,
+  let colors = cfg.channels > 4 ? h3Colors : colorSet,
     preview = true,
     modelSize: V = [60, 31, 48]
   let dirty = true
   const active = new Map<T.Mesh, T.Material>()
-  type Fixed = Exclude<View, 'follow'>
   let lens: Fixed = 'all'
   function shot(): Fixed {
     if (view !== 'follow') return view
     if (!frame) return 'all'
-    if (h3 && ['lower', 'dock', 'pickup', 'exchange', 'raise'].includes(frame.phase)) return 'rack'
-    if (frame.phase === 'travel' && frame.detached) return h3 ? 'printer' : 'ams'
+    if (cfg.swap && ['lower', 'dock', 'pickup', 'exchange', 'raise'].includes(frame.phase)) return 'rack'
+    if (frame.phase === 'travel' && frame.detached) return cfg.swap ? 'printer' : 'ams'
+    if (['liftBank', 'lowerBank', 'storeTip', 'slideTip', 'fetchTip'].includes(frame.phase)) return 'bank'
+    if (frame.phase === 'switch' || frame.phase === 'settle') return 'switcher'
+    if (frame.phase === 'eject') return 'waste'
     if (frame.phase === 'photo') return 'printer'
     switch (frame.phase) {
       case 'cut':
@@ -324,7 +324,7 @@ export function createStudio(
       case 'retract':
       case 'travel':
         if (job?.towerVolume && Math.hypot(frame.x - station[0], frame.y - station[1]) < 29) return 'tower'
-        if (!h3 && frame.x < -144 && frame.y === 0) return 'waste'
+        if (!cfg.swap && Math.hypot(frame.x - cfg.waste[0], frame.y - cfg.waste[1]) < 29) return 'waste'
         return 'model'
       case 'brush':
       case 'prime':
@@ -335,50 +335,7 @@ export function createStudio(
   }
   function distances() {
     const f = mode ? undefined : frame
-    const bedHeight = h3 ? 385 - (f?.z ?? 112) : 76
-    const Z = h3 ? 385 : 76 + (f?.z ?? 112),
-      Y = h3 ? 0 : f?.y ?? 0
-    const d = Math.max(...modelSize)
-    const presets: Record<Fixed, [V, V, number, number]> = {
-      all: [
-        [178 + 76 * exploded, 234 + exploded * 77, 0],
-        [-0.125, 0.296, 1],
-        752 + 204 * exploded,
-        991 + 370 * exploded,
-      ],
-      rear: [[145, 228, 0], [0.22, 0.35, -1], 710, 1050],
-      printer: [[0, 217, 0], [-0.36, 0.39, 1], 720, 690],
-      model: [[0, bedHeight + modelSize[2] * 0.42, Y], [-0.48, 0.45, 1], d * 1.52, d * 1.7],
-      paths: [[0, bedHeight + modelSize[2] * 0.45, Y], [-0.5, 0.72, 1], d * 1.46, d * 1.66],
-      tip: [[f?.x ?? 0, Z - 1, h3 ? -(f?.y ?? 0) : 0], [-0.12, 0.135, 1], 19, 31],
-      section: [[f?.x ?? 0, Z + 39, 0], [0.04, 0.09, 1], 100, 68],
-      cut: [[164, Z + 81, 0], [0.32, 0.17, 1], 85, 100],
-      tray: [[-227, Z * 0.48, 0], [-0.26, 0.245, 1], Z * 1.45 + 30, 160],
-      waste: [[wasteX - 6, Z - 3, 0], [-1, 0.13, 0.36], 23, 43],
-      scraper: [[wasteX - 9, Z - 3, -14], [-0.17, 1, 0.25], 66, 64],
-      rack: [[0, 439, 137], [-0.79, 0.48, -1], 238, 449],
-      swap: [[f?.x ?? 0, 433, 183], [(f?.x ?? 0) < 0 ? 0.62 : -0.62, -0.16, 1], 146, 168],
-      cabinet: [[0, 309, 0], [-0.05, 0.08, 1], 600, 664],
-      loader: [[0, 908, 0], [0.015, 1, 0.22], 212, 460],
-      tower: [
-        [station[0], bedHeight + (f?.layer ?? 0) * (job?.height ?? 0.2) * 0.74, Y - station[1]],
-        [-0.14, 0.15, 1],
-        Math.max(40, (Z - bedHeight) * 1.4),
-        60,
-      ],
-      bed: [[0, 76, Y], [0, 1, 0.002], 362, 362],
-      ams: [[425, 168, -22], [0.04, 0.32, 1], 480, 482],
-    }
-    if (h3) {
-      presets.all = [[0, 489 + 121 * exploded, 0], [-0.36, 0.18, 1], 1220 + 641 * exploded, 910 + 610 * exploded]
-      presets.model = [[0, bedHeight + modelSize[2] * 0.47, 0], [-0.27, 0.34, 1], d * 1.42, d * 1.6]
-      presets.rear = [[0, 497, 0], [-0.28, 0.26, -1], 1150, 895]
-      presets.printer = [[0, 344, 0], [-0.34, 0.18, 1], 685, 790]
-      presets.bed = [[0, bedHeight, 0], [0, 1, 0.003], 418, 418]
-      presets.ams =
-        f?.phase === 'load' ? [[0, 735, 23], [0.49, 0.34, 1], 692, 724] : [[0, 922, 0], [0.18, 0.86, 1], 645, 739]
-    }
-    return presets[lens]
+    return distancesFor(lens, cfg, modelSize, station, exploded, f, job)
   }
   let previous = vec(0, 0, 0)
   let transition: { from: T.Vector3; eye: T.Vector3; to: T.Vector3; end: T.Vector3; t0: number } | undefined
@@ -421,26 +378,44 @@ export function createStudio(
       )
       ams.update(t, lengths, f?.slot ?? 0, colors, exploded, f)
       chassis.wiper.top.visible = lens !== 'scraper'
+    } else if (open) open.update(f, colors, exploded, lens, (f?.time ?? 0) / (job?.duration || 1))
+    else if (boxed && job) {
+      const pose = f ?? sample(job, 0)
+      boxed.update(pose, colors, exploded, lens)
+      boxAMS?.update(pose, colors, exploded, lens)
     } else if (h && job) {
       const pose = f ?? sample(job, 0)
-      const inside = ['model', 'rack', 'swap', 'tip', 'tower', 'bed'].includes(lens)
-      h.frame.update(pose, exploded, lens === 'cabinet' ? 1 : 0, inside)
+      const inside = ['model', 'witness', 'rack', 'swap', 'tip', 'tower', 'bed'].includes(lens)
+      h.frame.update(pose, exploded, lens === 'cabinet' ? 1 : 0, inside, lens === 'witness')
       h.upper.visible = !inside
-      h.tools.setInspect(inside && lens !== 'rack', lens === 'model' ? pose.attached : undefined)
+      h.tools.setInspect(inside && lens !== 'rack' && lens !== 'witness', lens === 'model' ? pose.attached : undefined)
       h.tools.update(pose, colors, exploded)
       // Material in the guide is inventory. Keep it separate from deposited E.
       h.ams.update(pose, colors, exploded, lens === 'ams' || lens === 'loader' ? 1 : 0, lens === 'loader')
     }
-    if (plastic) plastic.group.position.set(0, h3 ? 385 - xyz.z : 76, h3 ? 0 : xyz.y)
+    if (plastic) plastic.group.position.set(0, cfg.bedY - (cfg.a ? 0 : xyz.z), cfg.a ? xyz.y : 0)
   }
   function setView(next: View, animate = true) {
     view = next
     lens = shot()
+    const width = host.clientWidth || 1,
+      height = host.clientHeight || 1
+    scene.environmentIntensity = lens === 'witness' ? 0.51 : 0.6
+    camera.fov = lens === 'witness' ? 47.866 : 29
+    if (lens === 'witness') {
+      // Principal point from the two seated collar positions (852 × 480).
+      camera.setViewOffset(width, height, (11 * width) / 852, (8 * height) / 480, width, height)
+    } else camera.setViewOffset(width, height, 0, height * 0.052, width, height)
+    camera.updateProjectionMatrix()
     camera.layers.set(lens === 'scraper' ? 1 : 0)
     machinePose(mode ? undefined : frame)
     root.visible = view !== 'paths' && view !== 'section'
     section.cut.visible = view === 'section'
-    if (plastic) plastic.group.visible = !section.cut.visible
+    // For a clear sightline to the rear purge flap or nozzle toggle, section
+    // away the bed and the print together. The waste mesh remains visible.
+    const behindBed = cfg.core && ['switcher', 'waste', 'bank'].includes(lens)
+    if (platform) platform.visible = !behindBed
+    if (plastic) plastic.group.visible = !section.cut.visible && !behindBed
     if (section.cut.visible) section.update(frame, colors)
     if (plastic && job) plastic.update(frame ?? sample(job, 0), colors, preview, mode ? 1 : 0, view === 'paths')
     floor.visible = ao.visible = !solo && exploded < 0.01 && root.visible
@@ -476,7 +451,11 @@ export function createStudio(
     controls.update()
     if (!dirty) return
     dirty = false
-    camera.near = Math.max(0.12, Math.min(5, camera.position.distanceTo(controls.target) * 0.009))
+    // At narrow aspects the bank camera backs through the left column and
+    // the light bar. Keep an inspection volume around the right-hand rack.
+    const depth = camera.position.distanceTo(controls.target)
+    camera.near =
+      lens === 'bank' && !selected ? Math.max(0.12, depth - 164) : Math.max(0.12, Math.min(5, depth * 0.009))
     camera.updateProjectionMatrix()
     if (post) post.render(camera.position.distanceTo(controls.target))
     else renderer.render(scene, camera)
@@ -511,6 +490,7 @@ export function createStudio(
   }
   function setJob(next: Job, size: V) {
     plastic?.dispose()
+    station = next.station
     job = next
     modelSize = size
     plastic = deposits(scene, next)
@@ -596,7 +576,11 @@ export function createStudio(
   function thumbnail(slot?: number) {
     const reel = slot !== undefined
     const obj = reel
-      ? parts.find((p) => p.id === (h3 ? 'h3-ams-spool-' : 'ams-spool-') + (slot + 1))?.node
+      ? parts.find(
+          (p) =>
+            p.id ===
+            (cfg.p3 ? 'p3-ams-spool-' : h3 ? 'h3-ams-spool-' : cfg.core ? 'box-spool-' : 'ams-spool-') + (slot + 1)
+        )?.node
       : plastic?.body
     if (!obj) return ''
     const shot = new T.Scene()
@@ -648,6 +632,10 @@ export function createStudio(
     paint(next: string[]) {
       colors = next
       pose(mode ? undefined : frame)
+    },
+    setSupports(show: boolean) {
+      plastic?.setSupports(show)
+      dirty = true
     },
     grid(show: boolean) {
       grid.visible = show

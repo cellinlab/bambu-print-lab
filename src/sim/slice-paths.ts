@@ -1,7 +1,7 @@
 import { clean, intersect, offset, scale, subtract, union, xy } from './slice-geometry'
 import type { Region, Section, XY } from './slice-geometry'
 
-export type Path = { slot: number; points: XY[]; kind: 'wall' | 'infill' | 'skin' }
+export type Path = { role?: 'support' | 'interface'; slot: number; points: XY[]; kind: 'wall' | 'infill' | 'skin' }
 export const lineWidth = 0.42
 const limit = 220000
 

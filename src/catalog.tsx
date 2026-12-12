@@ -4,10 +4,28 @@ import type { PartInfo } from './machine/kit'
 const groupName = (id: string) =>
   id.startsWith('bolt-')
     ? '紧固件'
+    : id.startsWith('p3-ams-')
+    ? 'AMS 3P'
+    : id.startsWith('p3-bed-')
+    ? '热床'
+    : id.startsWith('p3-')
+    ? '机舱与传动'
+    : id.startsWith('box-')
+    ? '供料系统'
+    : /^(core|h2)-bed/.test(id)
+    ? '热床'
+    : /^core-(drive|cable|xy|y-|motor|bowden)|^h2-xy/.test(id)
+    ? '运动系统'
+    : /^(h2-waste|core-(chute|exit|wiper))/.test(id)
+    ? '清料机构'
+    : /^(h2-(tool|feed|tip|bank)|core-(cutter|extruder|head|hotend|latch|guide|plug|slider|ptfe|sock|switch))/.test(id)
+    ? '工具头与进料'
+    : /^(h2|core)-/.test(id)
+    ? '机舱与控制'
     : id.startsWith('h3-ams-')
     ? 'AMS 3H'
     : id.startsWith('h3-rack-')
-    ? '九头挂架'
+    ? '打印头挂架'
     : id.startsWith('h3-tool-')
     ? '打印头与取放机构'
     : id.startsWith('h3-bed-')

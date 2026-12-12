@@ -35,10 +35,12 @@ import {
   phases,
   density,
 } from './sim/motion'
+import { profile } from './sim/profiles'
 import type { View } from './studio'
 import './workflow.css'
 
-export const grams = (slot: number, length: number) => length * stockArea(slot) * density(slot)
+export const grams = (slot: number, length: number, h3 = true) =>
+  length * stockArea(h3 ? slot : 0) * density(h3 ? slot : 0)
 export type Step = {
   key: string
   label: string
@@ -51,7 +53,8 @@ export type Step = {
 }
 export function buildSteps(job: Job) {
   const groups: { name: string; steps: Step[] }[] = []
-  const h3 = job.machine === 'h3c'
+  const h3 = profile(job.machine).swap
+  const cfg = profile(job.machine)
   const marks = (p: Phase) => job.marks.filter((m) => m.phase === p)
   const start = (p: Phase) => marks(p).filter((m) => !m.layer)
   const print = (p: Phase) => marks(p).filter((m) => m.layer)
@@ -87,20 +90,24 @@ export function buildSteps(job: Job) {
       phase,
       phases[phase],
       pull ? RotateCcw : phase === 'travel' ? MoveHorizontal : Grid2X2,
-      pull && !h3 ? 'section' : phase === 'travel' ? 'model' : 'tip',
+      pull && cfg.a ? 'section' : phase === 'travel' ? 'model' : 'tip',
       job.observations[phase] ?? [],
       0.18,
       pull ? 0.025 : 0.25,
       true
     )
   }
+  add('support', '支撑主体', Grid2X2, 'model', job.observations.support ?? [], 0.3, 1, true)
+  add('interface', '支撑接触面', Waypoints, 'tip', job.observations.interface ?? [], 0.3, 0.25, true)
   add('photo', '摄影停靠', Camera, 'printer', print('photo'), 0.55)
   const tower = marks('tower')
   const afterSwap = job.marks.filter(
-    (m, i) => m.phase === 'tower' && ['shake', 'raise'].includes(job.marks[i - 1]?.phase)
+    (m, i) =>
+      m.phase === 'tower' &&
+      ['shake', 'raise', 'eject', 'settle', 'lowerBank', 'load'].includes(job.marks[i - 1]?.phase)
   )
   const swaps = job.changes > 0
-  if (swaps) group(h3 ? '整头切换' : '换料与清理')
+  if (swaps) group(h3 ? '整头切换' : cfg.two ? '喷嘴与材料切换' : '换料与清理')
   else if (!h3) group('开机清料特写')
   if (h3) {
     const windows = new Map(job.heating.flat().map((w) => [w.start, w]))
@@ -116,19 +123,27 @@ export function buildSteps(job: Job) {
     add('pickup', '锁定打印头', Crosshair, 'swap', print('pickup'), 0.4, 0.25)
     add('raise', '挂架回升', ArrowUpFromLine, 'rack', print('raise'), 0.13, 0.25)
   } else {
-    add('cut', '换料', Scissors, 'follow', marks('cut').slice(0, -1), 0.45)
-    add('unload', '退料', RotateCcw, 'ams', marks('unload').slice(0, -1), 0.22, 0.5)
+    add('switch', '左右喷嘴切换', MoveHorizontal, 'switcher', print('switch'), 0.12, 0.25)
+    add('liftBank', '热端架升起', ArrowUpFromLine, 'bank', print('liftBank'), 0.22, 0.5)
+    add('storeTip', '归还热端', ArrowDownToLine, 'bank', print('storeTip'), 0.42, 0.25)
+    add('slideTip', '空座换位', MoveHorizontal, 'bank', print('slideTip'), 0.38, 0.25)
+    add('fetchTip', '装入热端', Unplug, 'bank', print('fetchTip'), 0.4, 0.25)
+    add('lowerBank', '热端架落下', ArrowDownToLine, 'bank', print('lowerBank'), 0.15, 0.25)
+    add('eject', '清料落槽', Droplet, 'waste', print('eject').length ? print('eject') : start('eject'), 0.12, 0.25)
+    add('cut', '换料', Scissors, 'follow', cfg.a ? marks('cut').slice(0, -1) : print('cut'), 0.45)
+    add('unload', '退料', RotateCcw, 'ams', cfg.a ? marks('unload').slice(0, -1) : print('unload'), 0.22, 0.5)
     add('load', '进料', CircleDot, 'ams', print('load'), 0.31, 0.5)
     add('purge', '冲刷排废', BrushCleaning, 'follow', print('purge'), 0.54)
-    add(
-      'melt',
-      '熔融换色',
-      Droplet,
-      'section',
-      print('purge').filter((m) => m.from !== m.slot),
-      0.14,
-      0.25
-    )
+    if (cfg.a)
+      add(
+        'melt',
+        '熔融换色',
+        Droplet,
+        'section',
+        print('purge').filter((m) => m.from !== m.slot),
+        0.14,
+        0.25
+      )
     add('shake', '甩料', ChevronsRight, 'waste', print('shake'), 0.005, 0.05)
     add('scraper', '甩料传动', Gauge, 'scraper', swaps ? print('shake') : start('shake'), 0.007, 0.05)
     add('drop', '废料落点', ArrowDownToLine, 'tray', swaps ? print('shake') : start('shake'), 0.04, 0.1)
@@ -136,19 +151,22 @@ export function buildSteps(job: Job) {
   if (!swaps && tower.length) group('平滑延时摄影')
   add('tower', '擦料塔', Cone, 'tower', afterSwap.length ? afterSwap : tower, 0.6, 0.5)
   group('收尾')
-  add('lastCut', '收尾切料', Scissors, 'cut', marks('cut').slice(-1), 0.44, 0.25)
-  add('lastPull', '收尾退料', RotateCcw, 'ams', marks('unload').slice(-1), 0.21, 0.5)
+  if (cfg.a) add('lastCut', '收尾切料', Scissors, 'cut', marks('cut').slice(-1), 0.44, 0.25)
+  if (cfg.a) add('lastPull', '收尾退料', RotateCcw, 'ams', marks('unload').slice(-1), 0.21, 0.5)
   add('park', '停靠', House, 'printer', marks('park').slice(-1), 0.38)
   add('cool', '冷却', Fan, 'model', marks('cool'), 0.28, 5)
-  const ids = h3
-    ? swaps
-      ? ['lower', 'exchange', tower.length ? 'tower' : 'pickup']
-      : ['level', 'prime', tower.length ? 'tower' : 'first']
-    : swaps
-    ? ['cut', 'purge', tower.length ? 'tower' : 'shake']
-    : ['level', 'startupPurge', tower.length ? 'tower' : 'prime']
+  const ids =
+    cfg.two && swaps
+      ? ['switch', 'storeTip', 'interface', 'cut', 'tower', 'fetchTip']
+      : h3
+      ? swaps
+        ? ['lower', 'exchange', tower.length ? 'tower' : 'pickup']
+        : ['level', 'prime', tower.length ? 'tower' : 'first']
+      : swaps
+      ? ['cut', 'purge', tower.length ? 'tower' : 'shake']
+      : ['level', 'startupPurge', tower.length ? 'tower' : 'prime']
   const all = groups.flatMap((g) => g.steps)
-  const shortcuts = ids.flatMap((key) => all.filter((s) => s.key === key))
+  const shortcuts = ids.flatMap((key) => all.filter((s) => s.key === key)).slice(0, 3)
   return { groups, shortcuts }
 }
 
@@ -165,10 +183,22 @@ export function Process({
   const [tower, setTower] = useState(settings.tower !== false)
   const [load, setLoad] = useState(!!settings.preload)
   const [flush, setFlush] = useState(settings.flush ?? 0)
-  const h3 = settings.machine === 'h3c'
+  const cfg = profile(settings.machine ?? 'a1'),
+    h3 = cfg.swap
   return (
     <div className="process">
-      <p>0.4 mm 喷嘴 · {h3 ? '九个独立打印头' : '单喷嘴，四路进料'}</p>
+      <p>
+        0.4 mm 喷嘴 ·{' '}
+        {cfg.p3
+          ? '七个独立打印头（选配）'
+          : h3
+          ? '九个独立打印头'
+          : cfg.id === 'h2c'
+          ? '双喷嘴，右侧可更换热端'
+          : cfg.two
+          ? '双喷嘴，四路 AMS 与一路外挂'
+          : '单喷嘴，四路进料'}
+      </p>
       <label>
         <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
         平滑延时摄影
@@ -192,7 +222,9 @@ export function Process({
           ? '只建到最后一次切换所在层。'
           : '已关闭。模拟中可能少用料，未计算欠挤出缺陷。'}
       </p>
-      {h3 ? (
+      {cfg.p3 ? (
+        <p>标配五头，此处选装两枚 0.4 mm 打印头。七路均从已手动穿丝的状态开始，打印时由 AMS 3P 送料。</p>
+      ) : h3 ? (
         <>
           <label>
             <input type="checkbox" checked={load} onChange={(e) => setLoad(e.target.checked)} />
@@ -213,7 +245,7 @@ export function Process({
               ))}
             </select>
           </label>
-          <p>仅在换料时生效。开机排废、引料线和擦料塔单独计算。自定义颜色只改外观。</p>
+          <p>仅在同一个喷嘴更换耗材时生效。开机排废、引料线和擦料塔单独计算。自定义颜色只改外观。</p>
         </>
       )}
       <button className="outline" onClick={() => save({ smooth, tower, preload: load, flush: flush || undefined })}>
@@ -268,15 +300,17 @@ export function StepList({
   steps: ReturnType<typeof buildSteps>
   event: (step: Step) => void
 }) {
-  const h3 = job.machine === 'h3c'
+  const h3 = profile(job.machine).swap
   return (
     <>
       <p>
-        {job.layers.length} 层 · {job.changes} 次{h3 ? '换头' : '换料'} · 预计用料{' '}
-        {job.used.reduce((sum, l, i) => sum + grams(i, l), 0).toFixed(2)} g
+        {job.layers.length} 层 · {job.changes} 次{h3 ? '换头' : '材料切换'} · 预计用料{' '}
+        {job.used.reduce((sum, l, i) => sum + grams(i, l, h3), 0).toFixed(2)} g
       </p>
       <p className="usage">
         引料线约 {job.primeMass.toFixed(3)} g{job.waste > 0 && ' · 排废约 ' + (job.waste * 0.00124).toFixed(2) + ' g'}
+        {job.supportMass > 0 &&
+          ' · 支撑主体 ' + job.supportMass.toFixed(2) + ' g · 接触面 ' + job.interfaceMass.toFixed(2) + ' g'}
         {job.towerVolume > 0 && ' · 擦料塔约 ' + job.towerMass.toFixed(2) + ' g'}
       </p>
       <p className="usage">再点同一步骤可跳到下一次。成型路径每层选一段观察。</p>
@@ -316,7 +350,8 @@ export function Layers({
   seek: (time: number) => void
   go: (v: View) => void
 }) {
-  const h3 = job.machine === 'h3c',
+  const cfg = profile(job.machine),
+    h3 = cfg.swap,
     time = frame?.time ?? 0,
     layer = frame?.layer ?? 0
   const [layerField, setLayerField] = useState(String(Math.max(1, layer)))
@@ -343,7 +378,7 @@ export function Layers({
         <button className="outline">跳转</button>
       </form>
       <p className="coords">
-        X {((frame?.x ?? 0) + (h3 ? 165 : 128)).toFixed(2)}　Y {((frame?.y ?? 0) + (h3 ? 160 : 128)).toFixed(2)}　Z{' '}
+        X {((frame?.x ?? 0) + cfg.x / 2).toFixed(2)}　Y {((frame?.y ?? 0) + cfg.y / 2).toFixed(2)}　Z{' '}
         {(frame?.z ?? 112).toFixed(2)} mm
       </p>
       <p>
@@ -381,8 +416,8 @@ export function Layers({
         <button className="link" onClick={() => go('paths')}>
           仅看打印件
         </button>
-        <button className="link" onClick={() => go(h3 ? 'rack' : 'scraper')}>
-          {h3 ? '九头挂架' : '甩料传动'}
+        <button className="link" onClick={() => go(h3 ? 'rack' : cfg.a ? 'scraper' : cfg.two ? 'switcher' : 'waste')}>
+          {cfg.p3 ? '七头挂架' : h3 ? '九头挂架' : cfg.a ? '甩料传动' : cfg.two ? '双喷嘴切换' : '清料槽'}
         </button>
       </div>
     </>

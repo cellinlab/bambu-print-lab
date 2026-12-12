@@ -1,9 +1,9 @@
-import type { Mark } from './motion'
+import type { Mark } from './timeline'
 export type HeatWindow = { start: number; end: number; temperature: number; final: boolean; warming: number }
 // At a scheduled hand-off the next nozzle must be ready. Project a heating
 // ramp backwards, intersect it with the cooling line from the previous use.
-export function scheduleHeat(marks: Mark[], duration: number) {
-  const channels = Array.from({ length: 9 }, () => [] as HeatWindow[])
+export function scheduleHeat(marks: Mark[], duration: number, count = 9) {
+  const channels = Array.from({ length: count }, () => [] as HeatWindow[])
   let current: HeatWindow | undefined
   const loading = marks.some((n) => n.phase === 'load')
   for (const m of marks) {
@@ -43,4 +43,33 @@ export function readHeat(segments: HeatWindow[][], time: number) {
     return Math.max(rest, heat, 22)
   })
   return { temps, targets }
+}
+
+// Snapshot both feed channels at every seating/unloading event. Never derive
+// the inactive colour from the last frame drawn by the browser.
+type SupplyEvent = { time: number; slot: number }
+export function dualInventory(marks: Mark[], head: (slot: number) => number) {
+  const tracks: SupplyEvent[][] = [[], []]
+  for (const m of marks) {
+    if (m.phase === 'load') tracks[head(m.slot)].push({ time: m.time, slot: m.slot })
+    if (m.phase === 'unload') tracks[head(m.slot)].push({ time: m.end, slot: -1 })
+  }
+  return tracks
+}
+export function readDual(tracks: SupplyEvent[][] | undefined, time: number, temperature: number) {
+  const loadedByHead =
+    tracks?.map((track) => {
+      let lo = 0,
+        hi = track.length
+      while (lo < hi) {
+        const i = (lo + hi) >> 1
+        if (track[i].time <= time) lo = i + 1
+        else hi = i
+      }
+      return track[lo - 1]?.slot ?? -1
+    }) ?? []
+  // Both used nozzles follow the nominal PLA profile in this demo. No
+  // heater demand is assumed on an entirely unused material path.
+  const headTemps = tracks?.map((track) => (track.length ? temperature : 22)) ?? []
+  return { loadedByHead, headTemps }
 }

@@ -64,20 +64,34 @@ export function deposits(parent: T.Object3D, job: Job) {
   const bed = new T.Group()
   parent.add(bed)
   const model: number[] = [],
-    extra: number[] = []
+    extra: number[] = [],
+    scaffold: number[] = []
   const { data } = job
   const prime = phaseCode('prime'),
     tower = phaseCode('tower')
   for (let i = N; i < data.length; i += N) {
     if (data[i + C.beads] === data[i - N + C.beads]) continue
     const aux = data[i + C.phase] === prime || data[i + C.phase] === tower
-    ;(aux ? extra : model).push(i)
+    ;(aux ? extra : data[i + C.role] ? scaffold : model).push(i)
   }
   const body = strands(job, model),
-    supports = strands(job, extra)
+    auxiliary = strands(job, extra),
+    supports = strands(job, scaffold)
+  body.mesh.name = 'print-part'
+  auxiliary.mesh.name = 'print-prime'
+  supports.mesh.name = 'print-supports'
   const tip = new T.Mesh(crossSection, plastic.clone())
   tip.matrixAutoUpdate = false
-  bed.add(body.mesh, supports.mesh, tip)
+  tip.name = 'print-active-bead'
+  bed.add(body.mesh, auxiliary.mesh, tip, supports.mesh)
+  let showSupports = true,
+    tipEnabled = false,
+    supportTip = false
+  function setSupports(show: boolean) {
+    showSupports = show
+    supports.mesh.visible = show && body.mesh.visible
+    tip.visible = tipEnabled && (show || !supportTip)
+  }
   const bin = scraps(job)
   let palette: T.Color[] = [],
     key = ''
@@ -86,16 +100,21 @@ export function deposits(parent: T.Object3D, job: Job) {
       key = colors.join()
       palette = colors.map((s) => new T.Color(s))
       body.paint(palette)
+      auxiliary.paint(palette)
       supports.paint(palette)
       bin.paint(palette)
     }
     body.mesh.visible = explode < 0.001
-    supports.mesh.visible = explode < 0.001 && !preview && !modelOnly
+    auxiliary.mesh.visible = explode < 0.001 && !preview && !modelOnly
     body.seek(preview ? Infinity : f.index)
-    supports.seek(f.index)
-    tip.visible =
-      f.active && !preview && explode < 0.001 && (!modelOnly || ['skin', 'wall', 'infill'].includes(f.phase))
-    if (tip.visible) {
+    auxiliary.seek(f.index)
+    supports.seek(preview ? Infinity : f.index)
+    supportTip = !!data[f.index + C.role]
+    tipEnabled = f.active && !preview && explode < 0.001 && (!modelOnly || ['skin', 'wall', 'infill'].includes(f.phase))
+    setSupports(showSupports)
+    // Refresh even a hidden support tip so a paused visibility toggle never
+    // exposes a stale transform from an earlier layer.
+    if (tipEnabled) {
       const j = f.index - N
       tip.matrix.copy(bead(data[j + C.x], data[j + C.y], f.z, f.x, f.y, job.height))
       tip.matrixWorldNeedsUpdate = true
@@ -106,10 +125,11 @@ export function deposits(parent: T.Object3D, job: Job) {
   }
   function dispose() {
     body.mesh.dispose()
+    auxiliary.mesh.dispose()
     supports.mesh.dispose()
     bed.removeFromParent()
     tip.material.dispose()
     bin.dispose()
   }
-  return { update, dispose, group: bed, body: body.mesh, bin: bin.root }
+  return { update, dispose, setSupports, group: bed, body: body.mesh, bin: bin.root }
 }

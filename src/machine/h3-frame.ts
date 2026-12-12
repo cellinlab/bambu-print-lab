@@ -179,10 +179,7 @@ function makePanel(cap: T.Group) {
   slab(screen, 140, 84, 1.6, 8, 0.55, [0, 0, 0], glass, false)
   const { ctx, tex } = canvas(854, 480)
   ctx.scale(854 / 768, 480 / 432)
-  const panel = new T.Mesh(
-    new T.PlaneGeometry(110.7, 62.2),
-    new T.MeshBasicMaterial({ map: tex, toneMapped: false })
-  )
+  const panel = new T.Mesh(new T.PlaneGeometry(110.7, 62.2), new T.MeshBasicMaterial({ map: tex, toneMapped: false }))
   panel.position.z = 1.02
   screen.add(panel)
   let previous = ''
@@ -246,20 +243,13 @@ export function createH3Frame(root: T.Group) {
     [0, 0, 0]
   )
   const sides = [makeSide(body, 1), makeSide(body, -1)]
-  const base = part(
-    body,
-    'h3-body-base',
-    '底盘与隔振脚',
-    '底部金属托盘、橡胶脚垫与舱底。',
-    [0, 0, 0],
-    [0, -104, 0]
-  )
+  const base = part(body, 'h3-body-base', '底盘与隔振脚', '底部金属托盘、橡胶脚垫与舱底。', [0, 0, 0], [0, -104, 0])
   slab(base, 490, 528, 6, 30, 2, [0, 8, 0], shade)
   slab(base, 481, 519, 3, 25, 0.7, [0, 12, 0], rubber, true, [contour(439, 492, 22)])
   slab(base, 481, 519, 15, 25, 2, [0, 21, 0], rubber, true, [contour(439, 492, 22)])
   slab(base, 447, 474, 3, 22, 1, [0, 30, 0], mat(0x393d43, 0.28, 0.46))
   box(base, [400, 20, 13], [0, 23, 258.5], pearl, 0.75)
-  const posts=group(body)
+  const posts = group(body)
   for (const s of [-1, 1]) {
     for (const z of [-221, 221]) {
       cyl(base, 19, 5, [s * 208, 2.5, z], rubber)
@@ -287,14 +277,7 @@ export function createH3Frame(root: T.Group) {
   label(cap, 'Lab', [117.6, 9.3, 15.2], 15.8, 6.8, '#424749')
   label(cap, 'H3C', [165, 12, 15.2], 42, 17, '#424749')
   const refresh = makePanel(cap)
-  const roof = part(
-    body,
-    'h3-body-rim',
-    '顶盖安装框',
-    '中央开口供九路耗材导管和拖链活动。',
-    [0, 583, 0],
-    [0, 132, -36]
-  )
+  const roof = part(body, 'h3-body-rim', '顶盖安装框', '中央开口供九路耗材导管和拖链活动。', [0, 583, 0], [0, 132, -36])
   slab(roof, 490, 527, 8, 29, 1.5, [0, 0, 0], seal, true, [contour(417, 440, 16)])
   for (const sign of [-1, 1]) {
     box(roof, [20, 22, 439], [sign * 229, -14, 0], rubber, 2)
@@ -311,10 +294,14 @@ export function createH3Frame(root: T.Group) {
     return led
   })
   const occluders = [posts, cap, roof, door, ...sides, ...interior.enclosures, ...back.occluders]
-  function update(f: Frame, explode: number, open: number, inside: boolean) {
+  function update(f: Frame, explode: number, open: number, inside: boolean, witness = false) {
     const angle = T.MathUtils.clamp(open, 0, 1)
     hinge.rotation.y = -1.78 * angle
     for (const obj of occluders) obj.visible = !inside
+    // Chamber lens above the left rail. Keep the far cladding in the shot.
+    if (witness) {
+      for (const panel of [sides[0], ...interior.enclosures.slice(2), door, posts, cap]) panel.visible = true
+    }
     for (const led of lights) led.intensity = (inside ? 32000 : 26500) * (1 - 0.67 * explode)
     interior.move(f.x, f.y, f.time, f.fan)
     back.update(f)

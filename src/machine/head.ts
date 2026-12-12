@@ -692,7 +692,7 @@ function hub(head: THREE.Group) {
   })
 }
 
-export function createHead(beam: THREE.Group) {
+export function createHead(beam: THREE.Group, cordFit?: { socketX: number; length: number }) {
   const head = group(beam)
   const cablePort = carriage(head)
   const { gear, idler, indicator, pinion, lever, blade } = extrusion(head)
@@ -721,6 +721,7 @@ export function createHead(beam: THREE.Group) {
     [3.5, 6],
   ])
     cyl(socket, r, 3, [0, y, 0], rubber)
+  const lastPoint = new THREE.Vector3(), samplePoint = new THREE.Vector3()
   const lineAngle = Math.atan2(pinion.position.y - gear.position.y, pinion.position.x - gear.position.x)
   const pinionPhase = (((72 * lineAngle + 9 * Math.PI) % tau) - Math.PI) / 9
   function update(time: number, feed: number, fan: number, cut: number) {
@@ -738,7 +739,7 @@ export function createHead(beam: THREE.Group) {
     cablePort.getWorldPosition(a)
     cord.worldToLocal(a)
     if (housing) {
-      d.set(4, 27, 31)
+      d.set(cordFit?.socketX ?? 4, 27, 31)
       cord.worldToLocal(housing.localToWorld(d))
       socket.position.copy(d)
       d.y += 6
@@ -747,6 +748,30 @@ export function createHead(beam: THREE.Group) {
     const h = Math.max(100, 373 - distance * 0.43)
     b.copy(a).add(new THREE.Vector3(0, h, 53))
     c.copy(d).add(new THREE.Vector3(Math.max(0, 95 - distance * 0.39), h + 18, 0))
+    if (cordFit) {
+      // The cantilever and wide gantry have different plug spacing and free
+      // cable lengths. Solve the arc at both stroke limits and during travel.
+      const curve = usb.bezier
+      curve.v0.copy(a)
+      curve.v3.copy(d)
+      let lo = 44, hi = 590
+      for (let i = 0; i < 12; i++) {
+        const rise = (lo + hi) / 2
+        b.set(a.x, a.y + rise, a.z + 22)
+        c.set(d.x + Math.max(0, 64 - distance / 3), d.y + rise + 27, d.z)
+        curve.v1.copy(b)
+        curve.v2.copy(c)
+        let length = 0
+        lastPoint.copy(a)
+        for (let k = 1; k <= 18; k++) {
+          curve.getPoint(k / 18, samplePoint)
+          length += lastPoint.distanceTo(samplePoint)
+          lastPoint.copy(samplePoint)
+        }
+        if (length < cordFit.length) lo = rise
+        else hi = rise
+      }
+    }
     usb.set(a, b, c, d)
   }
   return { head, ports, update }

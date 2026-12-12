@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "npm run build && node tests/browser.mjs"
+    "test:browser": "npm run build && node tests/browser.mjs",
+    "test:all": "npm test && npm run test:browser && node tests/nodes-browser.mjs && node tests/fleet-browser.mjs"
   },
   "dependencies": {
     "clipper-lib": "^6.4.2",

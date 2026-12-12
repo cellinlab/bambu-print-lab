@@ -208,10 +208,10 @@ function makeSurface() {
   for (let n = 0; n < pixels.data.length; n += 4) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     const u = seed / 4294967296
-    const v = 55 + 115 * u + 99 * u ** 12
+    const v = 48 + 83 * u + 96 * u ** 12
     pixels.data[n] = v + 11
-    pixels.data[n + 1] = v * 0.88 + 8
-    pixels.data[n + 2] = v * 0.78 + 5
+    pixels.data[n + 1] = v * 0.96 + 8
+    pixels.data[n + 2] = v * 0.91 + 5
     pixels.data[n + 3] = 255
   }
   ctx.putImageData(pixels, 0, 0)
@@ -254,7 +254,7 @@ function makeSurface() {
   ctx.rotate(-Math.PI / 2)
   ctx.font = 'bold 24px Arial'
   ctx.fillText('Bambu Textured PEI Plate', 0, 0)
-  return new T.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.18, metalness: 0.44, roughness: 0.55 })
+  return new T.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.18, metalness: 0.55, roughness: 0.39 })
 }
 
 function makePlatform(body: T.Group) {

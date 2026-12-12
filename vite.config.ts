@@ -16,6 +16,7 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('three/build/three.core')) return 'geometry'
           if (id.includes('three/build/three.module')) return 'webgl'
+          if (id.includes('node_modules/clipper-lib')) return 'slicing'
           if (id.includes('/react') || id.includes('/scheduler/')) return 'framework'
         },
       },

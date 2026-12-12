@@ -12,7 +12,7 @@ export type PrintModel = {
   description: string
   size: [number, number, number]
   slots: number[]
-  slice: (layerHeight: number) => Path[][]
+  slice: (layerHeight: number, mono?: number) => Path[][]
 }
 
 function analytic(model: Omit<PrintModel, 'slice'>, section: (z: number) => Section, spans: number[] = []): PrintModel {
@@ -104,7 +104,7 @@ export const h3Models: PrintModel[] = [
       size: [98, 98, 2.6],
       slots: [0, 1, 2, 3, 4, 5, 6, 7, 8],
     },
-    spectrum
+    (z) => spectrum(z)
   ),
   analytic(
     {
@@ -117,3 +117,14 @@ export const h3Models: PrintModel[] = [
     koi
   ),
 ]
+
+export const seven = analytic(
+  {
+    id: 'seven',
+    name: '七色刻度环',
+    description: '七枚独立刻度片，观察选配七头同时备料、按需预热与整头交换',
+    size: [98, 98, 2.6],
+    slots: [0, 1, 2, 3, 4, 5, 6],
+  },
+  (z) => spectrum(z, 7)
+)
