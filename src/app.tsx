@@ -119,7 +119,6 @@ function App() {
     [spools, setSpools] = useState<string[]>([]),
     [colors, setColors] = useState(preset(first.id) ?? defaults),
     [showSupport, setShowSupport] = useState(true)
-  const launch = useRef(Number(params.get('cycle')))
   const savedColors = useRef(defaults)
   const file = useRef<HTMLInputElement>(null),
     picker = useRef<(id: string) => void>(() => {})
@@ -287,6 +286,7 @@ function App() {
         fail(data.error)
         return
       }
+      const firstLoad = !currentJob.current
       currentJob.current = data.job
       clock.current.t = 0
       const match = data.meta.id === 'handoff'
@@ -304,9 +304,17 @@ function App() {
       setJob(data.job)
       setFrame(undefined)
       load(null)
-      if (launch.current > 0) {
-        toNode(launch.current - 1, cycles(data.job))
-        launch.current = 0
+      // Apply shared links once. Re-slicing should keep the user's current view.
+      if (firstLoad) {
+        const cycle = Number(params.get('cycle'))
+        const start = params.get('view')
+        const lens = lenses.find((v) => v === start)
+        if (cycle > 0) toNode(cycle - 1, cycles(data.job))
+        else if (start === 'exploded') {
+          switchMode(true)
+          const id = params.get('part')
+          if (id && app.parts.some((p) => p.id === id)) choose(id, true)
+        } else if (lens && (lens !== 'tower' || data.job.towerVolume)) go(lens, false)
       } else if (view === 'witness' && !match && opt.model.id === 'handoff') go('all')
       else if (view === 'tower' && !data.job.marks.some((m) => m.phase === 'tower')) go('all')
     }
@@ -370,7 +378,7 @@ function App() {
     <>
       <header>
         <div className="brand">
-          <img src="/mark.svg" alt="" />
+          <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
           <span>{title} Print Lab</span>
         </div>
         <nav>

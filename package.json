@@ -13,6 +13,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
+    "deploy:pages": "npm run build && sh scripts/publish-pages.sh",
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "npm run build && node tests/browser.mjs",
     "test:all": "npm test && npm run test:browser && node tests/nodes-browser.mjs && node tests/fleet-browser.mjs"
