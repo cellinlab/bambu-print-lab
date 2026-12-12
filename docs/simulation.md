@@ -2,7 +2,7 @@
 
 **1× 播放表示每秒推进一秒模拟时间。** 两台机器共用切片器，各自生成运动时间轴。A1 用 AMS lite 把多路耗材送进同一个喷嘴，旧料需要冲刷排出。H3C 将整支已装料的打印头停回架上，再取下一支。比较两者时，可固定模型、层高、分色和擦料塔选项，再分别看换色次数、排废量、塔用料和用时。
 
-其他机型也使用同一切片器、按段运动规划、送丝积分和时间采样。详见 [机型与样件](../README.md)、[P/X 机身](core-series.md)、[H2 机构](h2-series.md)、[P3C](p3-frame.md)、[AMS 3P](p3-ams.md)、[其他封闭料箱](box-ams.md)和 [A1 mini 与 A2L](a-series.md)。下文的具体参数以 A1 和 H3C 为例。
+其他机型也使用同一切片器、按段运动规划、送丝积分和时间采样。详见 [机型与样件](guide.zh-CN.md)、[P/X 机身](core-series.md)、[H2 机构](h2-series.md)、[P3C](p3-frame.md)、[AMS 3P](p3-ams.md)、[其他封闭料箱](box-ams.md)和 [A1 mini 与 A2L](a-series.md)。下文的具体参数以 A1 和 H3C 为例。
 
 ## 坐标和传动
 

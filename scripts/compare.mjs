@@ -3,6 +3,7 @@
 import { strict as assert } from 'node:assert'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { tmpdir } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -10,7 +11,8 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const [truth = '/tmp/h3truth', destination = '/tmp/h3clip/out', work = '/tmp/h3clip'] = process.argv.slice(2)
+const scratch = join(tmpdir(), 'h3clip')
+const [truth = join(tmpdir(), 'h3truth'), destination = join(scratch, 'out'), work = scratch] = process.argv.slice(2)
 const source = resolve(truth)
 const out = resolve(destination)
 const temp = resolve(work)

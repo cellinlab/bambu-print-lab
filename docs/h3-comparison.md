@@ -46,7 +46,7 @@
 需要项目依赖、本地 Chrome、支持 WebP 与 libx264 的 FFmpeg。输入目录需含源画幅的 `frames/13110.png` 至 `frames/13228.png`。[逐帧表](h3c-6-to-2.csv) 的 `index` 列是连续源帧编号，`onscreen_seconds` 列为第 13123–13217 帧画面中可见的秒表值。原始画面和输出媒体保留在仓库外。
 
 ```sh
-node scripts/compare.mjs /tmp/h3truth /tmp/h3clip/out /tmp/h3clip
+node scripts/compare.mjs ../h3truth ../h3clip/out ../h3clip
 ```
 
 程序使用 [对照试件与配色](../src/sim/witness.ts)，以 0.20 mm 层高规划路径，锁定 [工作台](../src/studio.ts) 的 `witness` 相机。在导出视频前会通过本地浏览器验证停印帧、重复读数的前后键和片尾缺帧提示。本轮来源的 SHA-256 前 12 位为 `h3c-6-to-2.csv` 的 `3f1f0ba80566`、第 13120 帧的 `7656db248ce6`、第 13123 帧的 `f56a7ee623cf`、第 13217 帧的 `fd9bd5478e55`。
