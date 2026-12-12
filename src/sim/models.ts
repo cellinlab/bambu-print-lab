@@ -12,6 +12,7 @@ export type PrintModel = {
   description: string
   size: [number, number, number]
   slots: number[]
+  center?: [number, number]
   slice: (layerHeight: number, mono?: number) => Path[][]
 }
 

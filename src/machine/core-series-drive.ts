@@ -113,6 +113,18 @@ function bedAssembly(parent: T.Group, l: Layout) {
     fastener(magnet, [s * 100, 3.6, -131.5], 'y', 1.84)
   }
   if (l.lidar) {
+    const tab = group(plate, [0, -0.09, 132.4])
+    tab.rotation.x = -Math.PI / 2
+    label(tab, 'Bambu Lab    PLA / ABS / PETG', [-4, 0, 0], 53, 5, '#353638', '#d7d8da')
+    for (const x of [25.5, 32.5]) {
+      box(tab, [1.4, 3.4, 0.03], [x, -0.45, 0], pearl)
+      const arr = new T.Shape().moveTo(-1.6, 0).lineTo(0, 2).lineTo(1.6, 0).closePath()
+      mesh(tab, new T.ShapeGeometry(arr), pearl, [x, 0.85, 0])
+    }
+    for (const s of sides) {
+      box(tab, [4, 0.42, 0.03], [29, s * 1.85, 0], pearl)
+      box(tab, [0.42, 4, 0.03], [29 + s * 1.85, 0, 0], pearl)
+    }
     const calibration = part(
       holder,
       'core-bed-calibration',
@@ -245,7 +257,70 @@ function air(parent: T.Group, l: Layout) {
     const rotor = fan(rear, 43, 0, -11, -10)
     rotor.rotation.y = Math.PI
     rotors.push(rotor)
-    if (l.heated) {
+    if (l.id === 'x1e') {
+      const grille = part(
+        rear,
+        'core-filter-grille',
+        '过滤器盖板',
+        '舱内右后方盖板带取放拉手。',
+        [0, 10, 22],
+        [-38, 8, 51]
+      )
+      box(grille, [91, 142, 2], [0, 0, 0], coat, 1.4)
+      cyl(grille, 10, 5, [-45, 0, 2], gray, 'z')
+      const grilleHoles = new T.InstancedMesh(new T.CircleGeometry(1.21, 8), ink, 24 * 38)
+      const transform = new T.Matrix4()
+      for (let i = 0; i < 24; i++)
+        for (let j = 0; j < 38; j++) {
+          grilleHoles.setMatrixAt(i * 38 + j, transform.makeTranslation((i - 11.5) * 3.5, (j - 18.5) * 3.5, 1.04))
+        }
+      grille.add(grilleHoles)
+      const heater = part(
+        parent,
+        'core-chamber-heater',
+        '右侧腔体加热模块',
+        '右侧壁竖直风道，上部风机送风，下部导流。按拆机图片估计风口位置。',
+        [169, 155, -29],
+        [105, 0, 15]
+      )
+      heater.rotation.y = -Math.PI / 2
+      box(heater, [123, 218, 20], [0, 0, 0], black, 3.2)
+      cyl(heater, 50, 11, [0, 49, 10], ink, 'z')
+      rotors.push(fan(heater, 44, 0, 49, 13))
+      const lid = part(
+        heater,
+        'core-chamber-heater-lid',
+        '风机和出风格栅',
+        '拆开上盖可查看风轮和下部出风口。',
+        [0, 0, 20],
+        [-32, 0, 58]
+      )
+      box(lid, [122, 212, 2], [0, 0, 0], coat, 1.45)
+      const holes = new T.InstancedMesh(new T.CircleGeometry(1.55, 8), ink, 23 * 19)
+      for (let i = 0; i < 23; i++)
+        for (let j = 0; j < 19; j++)
+          holes.setMatrixAt(i * 19 + j, transform.makeTranslation((i - 11) * 4.25, (j - 9) * 4.3 + 49, 1.1))
+      lid.add(holes)
+      box(lid, [101, 29, 2], [0, -72, 1.8], ink, 0.51)
+      for (let j = -8; j <= 8; j++) box(lid, [1.4, 26, 3], [j * 5.7, -72, 3], gray, 0.43)
+      label(lid, '⚠', [-36, -43, 1.12], 11, 10, '#ffbb37')
+      for (const s of sides) for (const t of sides) fastener(lid, [s * 55, t * 96, 1.16], 'z', 1.85)
+      const board = part(
+        heater,
+        'core-chamber-controller',
+        '腔温控制板',
+        '供电端子、信号插座与驱动电路为布局示意。',
+        [0, -31, -13],
+        [0, -52, -45]
+      )
+      board.rotation.y = Math.PI
+      box(board, [58, 41, 2], [0, 0, 0], carbon, 0.6)
+      for (const x of [-20, 0, 20]) {
+        box(board, [11, 7, 9], [x, -14, 5], yellow, 0.6)
+        cyl(board, 3.1, 8, [x, 3, 5], steel, 'z')
+        box(board, [12, 6, 4], [x, 15, 3], pearl, 0.52)
+      }
+    } else if (l.heated) {
       const heat = part(
         rear,
         'core-chamber-heater',
@@ -349,6 +424,34 @@ function control(parent: T.Group, l: Layout) {
   return module
 }
 
+// Front-to-back tube on a spring clip on the first generation. The newer
+// moulded insert has several contact ridges. Only the contact surface moves.
+function wipingInsert(parent: T.Group, second: boolean, wide = false) {
+  const leaf = group(parent)
+  leaf.name = 'wiper-contact'
+  if (second) {
+    const n = wide ? 7 : 3
+    box(leaf, [n * 3.6 + 3.2, 2, 10.8], [0, -1.4, 0], gray, 0.6)
+    for (let i = -n; i <= n; i++)
+      for (let j = -2; j <= 2; j++) cyl(leaf, 0.68, 1.7, [i * 1.8, 0.14, j * 1.9], carbon, 'y', 8)
+  } else {
+    box(leaf, [5.5, 0.72, 17], [0, -3.8, -0.6], steel, 0.28)
+    for (const s of sides) box(leaf, [5.3, 3, 0.68], [0, -2.5, s * 7], steel, 0.24)
+    cyl(leaf, 1.28, 15.4, [0, -1.42, 0], alloy, 'z')
+    cyl(leaf, 2.3, 13, [0, -1.42, 0], pearl, 'z')
+    box(parent, [10, 0.7, 14], [5, -1.4, 0], alloy, 0.24)
+    fastener(parent, [6, -1.04, 0], 'y', 1.86)
+  }
+  return (f: Frame, centerX: number) => {
+    const x = f.x - centerX
+    const contact =
+      (1 - T.MathUtils.smoothstep(Math.abs(f.y - 137), 3, 5.4)) *
+      (1 - T.MathUtils.smoothstep(Math.abs(x), second ? (wide ? 11.6 : 4.5) : 0, second ? (wide ? 14.5 : 7.1) : 2.7))
+    leaf.position.y = -(second ? 0.99 : 0.89) * contact
+    leaf.rotation.z = second ? 0 : -0.084 * contact * x
+  }
+}
+
 function waste(parent: T.Group, l: Layout) {
   const chute = part(
     parent,
@@ -367,9 +470,34 @@ function waste(parent: T.Group, l: Layout) {
   box(chute, [46, h - 11, 2.6], [0, -h * 0.5 - 4, -34], black, 0.8)
   box(chute, [45, 4, 55], [0, -h - 34, -19], gray, 0.6).rotation.x = -0.65
   const flap = group(chute, [0, -8, -18])
+  flap.name = 'core-chute-tray'
   box(flap, [33, 2, 18], [0, 0, 9], alloy, 0.38)
   cyl(flap, 1.7, 39, [0, 0, 0], steel, 'x')
   box(flap, [3, 18, 4], [16, 7, 0], ink, 0.55)
+  const face = group(chute)
+  face.name = 'core-chute-face'
+  box(face, [40, 18, 3], [0, -13.2, 4.7], coat, 1)
+  box(face, [23, 13, 1.4], [-5, -11.7, 6.5], l.second ? gray : alloy, 0.7)
+  if (l.id === 'p2s') {
+    // The moving lip and the internal waste tray are separate. The lip
+    // travels to the right during the short leftward strokes of the head.
+    box(face, [14, 3.6, 2], [-9.5, -4.7, 6.18], gray, 0.48)
+    box(face, [12, 1.7, 5.5], [-10.6, -3.62, 3.68], steel, 0.32)
+    box(face, [9, 5.7, 1.44], [-12, -4.8, 1.34], black, 0.36)
+    for (const s of sides) box(chute, [2.8, 12, 3.8], [s * 22.8, -11, 4.64], black, 0.61)
+  }
+  for (const s of sides) {
+    cyl(chute, 2.8, 4.1, [s * 19.5, -8, -18], ink, 'x')
+    box(chute, [3, 10, 6], [s * 19.7, -6.8, -0.7], gray, 0.75)
+  }
+  const rocker = group(chute, [-19.3, -8, -18])
+  box(rocker, [2.8, 13, 3.8], [0, 5.3, 0], black, 0.78)
+  cyl(rocker, 2.75, 3.9, [0, 11.8, 0], carbon, 'x')
+  cyl(rocker, 1.1, 4.4, [0, 11.8, 0], steel, 'x')
+  // The warning panel is just to the left of the chute on the real cabinet.
+  box(chute, [25, 24, 8], [-40, 10, -31], black, 1.05)
+  label(chute, '⚠', [-40, 11, -26.8], 13, 13, '#ffbd32')
+  label(chute, 'CAUTION', [-40, 4.4, -26.8], 12.6, 2.3, '#dddde1')
   const brush = part(
     chute,
     'core-wiper',
@@ -379,14 +507,8 @@ function waste(parent: T.Group, l: Layout) {
     [41, 22, -16]
   )
   box(brush, [18, 10, 17], [0, -6, -1], black, 0.65)
-  if (l.second) {
-    box(brush, [14, 2, 11], [0, -1.4, 0], gray, 0.6)
-    for (let i = -3; i <= 3; i++)
-      for (let j = -2; j <= 2; j++) cyl(brush, 0.68, 1.7, [i * 1.8, 0.14, j * 1.9], gray, 'y', 7)
-  } else {
-    box(brush, [6, 4, 19], [0, -3, -1], steel, 0.42)
-    cyl(brush, 2.3, 13, [0, -1.42, 0], pearl, 'z')
-  }
+  const wipe = wipingInsert(brush, l.second)
+  let wipeRight: ReturnType<typeof wipingInsert> | undefined
   const cut = part(
     parent,
     'core-cutter-stop',
@@ -396,26 +518,43 @@ function waste(parent: T.Group, l: Layout) {
     [-54, 33, -35]
   )
   box(cut, l.dual ? [22, 14, 12] : [15, 18, 24], [0, 0, 0], black, 2)
-  if (l.dual) cyl(cut, 3.6, 12, [0, 0, 9], alloy, 'z')
+  if (l.dual) cyl(cut, 3.6, 3.4, [0, 0, 6.7], alloy, 'z')
   else cyl(cut, 3.5, 9, [6, 0, 0], alloy, 'x')
   if (l.dual) {
     const stop = part(
       parent,
       'core-switch-stop',
       '换嘴拨块',
-      '切换位置按后侧行程估计，工具头内的机械连杆带动副热端升降。',
-      [55, l.bedY + 31, -178],
+      '后侧拨块与右侧擦拭垫分别独立。位置按实拍横向运动推定。',
+      [7, l.bedY + 36, -181],
       [35, 22, -56]
     )
     box(stop, [18, 19, 15], [0, 0, 0], coat, 1.7)
-    cyl(stop, 3.5, 16, [0, 0, 11], steel, 'z')
-    cyl(stop, 5, 4, [0, 0, 18], yellow, 'z')
+    cyl(stop, 3.5, 10, [0, 0, 10], steel, 'z')
+    cyl(stop, 3.55, 3, [0, 0, 14.5], yellow, 'z')
+    const station = part(
+      parent,
+      'core-switch-wiper',
+      '双喷嘴擦拭垫',
+      '同一擦拭位置分别对准左、右喷嘴，滑车两段往返的中心随之错开。',
+      [50, l.bedY, -137],
+      [65, 54, -48]
+    )
+    box(station, [37, 9, 18], [0, -7.2, -2], coat, 1.4)
+    box(station, [37, 13, 14], [0, -12, -17], black, 1.9)
+    for (const s of sides) fastener(station, [s * 15.8, -2.7, -2], 'y', 1.85)
+    wipeRight = wipingInsert(station, true, true)
   }
   return (f: Frame) => {
     const overChute = T.MathUtils.smoothstep(f.y, 129, 136) * (1 - T.MathUtils.smoothstep(Math.abs(f.x + 58), 3, 19))
+    const jog = l.id === 'p2s' && f.phase === 'jog'
+    face.position.x = jog ? 2.3 * T.MathUtils.clamp((-58 - f.x) / 3.3, 0, 1) : 0
     const hold = f.phase === 'purge' || f.phase === 'load' || f.phase === 'travel'
     const release = f.phase === 'eject' && f.speed === 0 ? T.MathUtils.smoothstep(f.ratio, 0.12, 0.71) : 1
-    flap.rotation.x = 1.18 * (hold ? 1 - overChute : release)
+    flap.rotation.x = jog ? 0 : 1.18 * (hold ? 1 - overChute : release)
+    rocker.rotation.x = -0.38 * flap.rotation.x
+    wipe(f, -33)
+    wipeRight?.(f, 50)
   }
 }
 
@@ -452,7 +591,7 @@ export function platform(root: T.Group, l: Layout) {
     lift(f.z)
     cool(f)
     purge(f)
-    shell.visible = !inspection.has(lens)
+    shell.visible = !inspection.has(lens) || ['bed', 'waste', 'switcher'].includes(lens)
     power.visible = shell.visible
   }
 }

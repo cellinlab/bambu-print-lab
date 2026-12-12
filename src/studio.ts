@@ -188,6 +188,7 @@ export function createStudio(
   const h3 = machine === 'h3c'
   const cfg = profile(machine)
   let station = cfg.tower
+  let center: [number, number] = [0, 0]
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(29, 1, 0.5, 5500)
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' })
@@ -199,6 +200,8 @@ export function createStudio(
   renderer.shadowMap.type = T.PCFSoftShadowMap
   const env = lighting(scene, renderer)
   const { grid, floor, ao, textureCleanup } = stage(scene)
+  const backdrop = scene.background,
+    dark = new T.Color(0x17191d)
   host.append(renderer.domElement)
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
@@ -298,7 +301,8 @@ export function createStudio(
     if (frame.phase === 'travel' && frame.detached) return cfg.swap ? 'printer' : 'ams'
     if (['liftBank', 'lowerBank', 'storeTip', 'slideTip', 'fetchTip'].includes(frame.phase)) return 'bank'
     if (frame.phase === 'switch' || frame.phase === 'settle') return 'switcher'
-    if (frame.phase === 'eject') return 'waste'
+    if (frame.phase === 'brush' && frame.layer && cfg.id === 'x2d') return 'switcher'
+    if (frame.phase === 'eject' || frame.phase === 'jog') return 'waste'
     if (frame.phase === 'photo') return 'printer'
     switch (frame.phase) {
       case 'cut':
@@ -335,7 +339,12 @@ export function createStudio(
   }
   function distances() {
     const f = mode ? undefined : frame
-    return distancesFor(lens, cfg, modelSize, station, exploded, f, job)
+    const preset = distancesFor(lens, cfg, modelSize, station, exploded, f, job)
+    if (lens === 'model' || lens === 'paths') {
+      preset[0][0] += center[0]
+      preset[0][2] -= center[1]
+    }
+    return preset
   }
   let previous = vec(0, 0, 0)
   let transition: { from: T.Vector3; eye: T.Vector3; to: T.Vector3; end: T.Vector3; t0: number } | undefined
@@ -400,9 +409,11 @@ export function createStudio(
     lens = shot()
     const width = host.clientWidth || 1,
       height = host.clientHeight || 1
+    scene.background = cfg.p3 && lens === 'witness' ? dark : backdrop
     scene.environmentIntensity = lens === 'witness' ? 0.51 : 0.6
-    camera.fov = lens === 'witness' ? 47.866 : 29
-    if (lens === 'witness') {
+    camera.fov = lens === 'witness' ? (cfg.p3 ? 36.8 : 47.866) : 29
+    if (lens === 'witness' && cfg.p3) camera.clearViewOffset()
+    else if (lens === 'witness') {
       // Principal point from the two seated collar positions (852 × 480).
       camera.setViewOffset(width, height, (11 * width) / 852, (8 * height) / 480, width, height)
     } else camera.setViewOffset(width, height, 0, height * 0.052, width, height)
@@ -418,7 +429,7 @@ export function createStudio(
     if (plastic) plastic.group.visible = !section.cut.visible && !behindBed
     if (section.cut.visible) section.update(frame, colors)
     if (plastic && job) plastic.update(frame ?? sample(job, 0), colors, preview, mode ? 1 : 0, view === 'paths')
-    floor.visible = ao.visible = !solo && exploded < 0.01 && root.visible
+    floor.visible = ao.visible = !solo && exploded < 0.01 && root.visible && !(cfg.p3 && lens === 'witness')
     const [target, dir, h, w] = distances()
     previous.fromArray(target)
     fly(previous.clone(), vec(...dir), h, w, animate)
@@ -440,7 +451,9 @@ export function createStudio(
   controls.addEventListener('start', () => {
     transition = undefined
   })
-  function render(now: number) {
+  // A calibrated research camera is applied only for an explicit capture.
+  // Called on a private studio instance; the next setView restores its lens.
+  function render(now: number, capture?: { eye: V; target: V; fov: number; near?: number; roll?: number }) {
     if (transition) {
       const t = T.MathUtils.smootherstep(now - transition.t0, 0, 420)
       camera.position.lerpVectors(transition.eye, transition.end, t)
@@ -449,13 +462,22 @@ export function createStudio(
       if (t === 1) transition = undefined
     }
     controls.update()
-    if (!dirty) return
+    if (!dirty && !capture) return
     dirty = false
     // At narrow aspects the bank camera backs through the left column and
     // the light bar. Keep an inspection volume around the right-hand rack.
     const depth = camera.position.distanceTo(controls.target)
     camera.near =
       lens === 'bank' && !selected ? Math.max(0.12, depth - 164) : Math.max(0.12, Math.min(5, depth * 0.009))
+    if (capture) {
+      camera.position.fromArray(capture.eye)
+      controls.target.fromArray(capture.target)
+      camera.lookAt(controls.target)
+      if (capture.roll) camera.rotateZ(capture.roll)
+      camera.fov = capture.fov
+      camera.near = capture.near ?? 0.5
+      camera.clearViewOffset()
+    }
     camera.updateProjectionMatrix()
     if (post) post.render(camera.position.distanceTo(controls.target))
     else renderer.render(scene, camera)
@@ -488,7 +510,8 @@ export function createStudio(
     pose(mode ? undefined : frame)
     return frame
   }
-  function setJob(next: Job, size: V) {
+  function setJob(next: Job, size: V, origin: [number, number] = [0, 0]) {
+    center = origin
     plastic?.dispose()
     station = next.station
     job = next
@@ -597,7 +620,7 @@ export function createStudio(
     const w = reel ? 160 : 220,
       h = 180
     const cam = new T.OrthographicCamera((-span * w) / h / 2, (span * w) / h / 2, span / 2, -span / 2, 1, 2000)
-    const target = vec(0, reel ? 0 : modelSize[2] * 0.49, 0)
+    const target = reel ? vec(0, 0, 0) : vec(center[0], modelSize[2] * 0.49, -center[1])
     cam.position.copy(target).add(reel ? vec(-265, 136, 540) : vec(-230, 168, 530))
     cam.lookAt(target)
     const rt = new T.WebGLRenderTarget(w, h, { samples: 4 })

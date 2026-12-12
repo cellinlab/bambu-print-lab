@@ -52,7 +52,7 @@ function create(id: CoreId) {
       obj.update(f, colors, 0, lens)
       root.updateMatrixWorld(true)
     }
-    return { root, get, world, pose, bedY: obj.bedY }
+    return { root, get, world, pose, bedY: obj.bedY, update: obj.update }
   } finally {
     if (old) Object.defineProperty(globalThis, 'document', old)
     else Reflect.deleteProperty(globalThis, 'document')
@@ -127,20 +127,107 @@ for (const id of ['p1p', 'p1s', 'x1c', 'x1e', 'p2s', 'x2d'] as const) {
     }
   })
 }
+test('P2S moves the front lip opposite the carriage before releasing the tray', () => {
+  const { get, update } = create('p2s')
+  const f = {
+    slot: 2,
+    attached: 0,
+    x: -58,
+    y: 137,
+    z: 4,
+    time: 1,
+    fan: 0,
+    layer: 4,
+    bed: 60,
+    nozzle: 218,
+    cut: 0,
+    lengths: [0, 0, 22, 0],
+    speed: 0,
+    phase: 'jog',
+  } as unknown as Frame
+  for (const t of [0, 0.2, 0.45, 0.85, 1, 0.6, 0.3, 0, 1, 0]) {
+    update({ ...f, x: -58 - 3.3 * t }, colors, 0, 'waste')
+    near(get('chute-face').position.x, t * 2.3)
+    near(get('chute-tray').rotation.x, 0)
+  }
+  update({ ...f, phase: 'eject', ratio: 1 }, colors, 0, 'waste')
+  near(get('chute-tray').rotation.x, 1.18)
+  near(get('chute-face').position.x, 0)
+})
+
 test('X2D keeps its carriage at the rear stop while either nozzle takes over', () => {
-  const { world, pose, bedY } = create('x2d')
+  const { root, world, pose, bedY } = create('x2d')
+  const gear = root.getObjectByName('core-selector-pinion')!
+  const rack = root.getObjectByName('core-selector-rack')!
   for (const attached of [1, 0]) {
     for (let k = 0; k <= 40; k++) {
       const t = k / 40,
         side = attached ? t : 1 - t
-      pose(55 + (side - 0.5) * 20.5, 137, 23, attached, 'switcher', t)
-      near(world('head').distanceTo(new Vector3(55, bedY, -137)), 0)
+      pose(7 + (side - 0.5) * 20.5, 137, 23, attached, 'switcher', t)
+      near(world('head').distanceTo(new Vector3(7, bedY, -137)), 0)
       near(world('switch-stop').x, world('head').x)
       near(world('hotend-1').x - world('hotend-0').x, 20.5)
       near(world('hotend-0').y, bedY + side * 7)
       near(world('hotend-1').y, bedY + (1 - side) * 7)
+      near(rack.position.y, (0.5 - side) * 7)
+      near(gear.rotation.z * 6, rack.position.y)
     }
   }
+  near(world('switch-wiper').x, 50)
+  for (const attached of [0, 1]) {
+    for (const x of [25, 50, 75, 50, 25]) {
+      pose(x, 137, 22, attached)
+      near(world('hotend-' + attached).x, x)
+      near(
+        root.getObjectByName('core-switch-wiper')!.getObjectByName('wiper-contact')!.position.y,
+        x === 50 ? -0.99 : 0
+      )
+    }
+  }
+})
+
+test('X2D loads through its flexible tube before the extruder, preserving the other colour on seeks', () => {
+  const { get, update } = create('x2d')
+  const core = (k: number) =>
+    get('ptfe-' + k).children.find((o) => o.userData.dynamic && o instanceof Mesh && !o.material.transparent) as Mesh
+  const f = {
+    slot: 2,
+    attached: 0,
+    loadedByHead: [2, 4],
+    x: -20,
+    y: 137,
+    z: 3,
+    time: 2,
+    fan: 0.8,
+    layer: 0,
+    bed: 56,
+    nozzle: 217,
+    cut: 0,
+    lengths: [0, 0, 10, 0, 20],
+  } as Frame
+  const seat = get('extruder').children.find((o) => o.userData.dynamic && o instanceof Mesh) as Mesh
+  const read = (ratio: number, phase: 'load' | 'unload') => {
+    update({ ...f, ratio, phase }, colors, 0, 'tip')
+    assert.equal(core(1).geometry.drawRange.count, core(1).geometry.index!.count)
+    const line = core(0).geometry
+    assert.equal(line.drawRange.count % 54, 0)
+    if (line.drawRange.count < line.index!.count) assert.equal(seat.visible, false)
+    // Each block in the draw range has all nine sides of one completed ring.
+    for (let i = 0; i < line.drawRange.count; i += 54) {
+      const ringVertices = new Set(Array.from(line.index!.array.subarray(i, i + 54)))
+      assert.equal(ringVertices.size, 18)
+    }
+    return line.drawRange.count / line.index!.count
+  }
+  near(read(0, 'load'), 0)
+  near(read(0.5, 'load'), 0)
+  const middle = read(0.69, 'load')
+  assert.ok(middle > 0 && middle < 1)
+  near(read(1, 'load'), 1)
+  assert.ok(seat.visible)
+  near(read(0.31, 'unload'), middle)
+  near(read(1, 'unload'), 0)
+  near(read(0.69, 'load'), middle)
 })
 
 // Closest points on finite chords, including the case where the nearest
@@ -225,7 +312,7 @@ test('X2D leaves clearance between the two 4.16 mm PTFE sleeves during the retur
   const n = process.env.X2D_DENSE === '1' ? 110 : 16
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) check(-117.75 + (256 * i) / n, -137 + (268 * j) / n)
   if (n > 16) t.diagnostic('X2D ' + (n + 1) ** 2 + ' samples, minimum centre distance ' + minimum.toFixed(3) + ' mm')
-  for (const x of [-117.75, -107, -58, -20, 55, 117.75, 128, 138.25])
+  for (const x of [-117.75, -107, -58, -20, 7, 50, 55, 117.75, 128, 138.25])
     for (const z of [-137, -131, -110, -4, 14, 15, 128, 131]) check(x, z)
 })
 

@@ -136,11 +136,14 @@ function plate(parent: T.Group) {
     [0, 65, 78]
   )
   const paint = typeof document === 'undefined' ? mat('#ac8c67', 0.41, 0.55) : plateMaterial()
+  paint.color.multiply(new T.Color('#768ba8'))
+  paint.metalness = 0.58
+  paint.roughness = 0.39
   const sheet = slab(surface, 256, 256, 0.68, 5, 0.13, [0, -0.34, 0], paint)
   const { uv, position } = sheet.geometry.attributes
   for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + position.getX(i) / 256, 0.5 - position.getZ(i) / 256)
   for (const s of signs) {
-    slab(surface, 88, 11.5, 0.62, 4.5, 0.1, [0, -0.36, s * 132.5], mat('#91785b', 0.47, 0.46))
+    slab(surface, 88, 11.5, 0.62, 4.5, 0.1, [0, -0.36, s * 132.5], mat('#474441', 0.47, 0.46))
     for (let j = 0; j < 7; j++) {
       const x = 109 * s - 6.3 + 2.1 * j
       box(bed, [1.35, 1.5, 6.5], [x, -0.95, 131.5], j % 2 ? steel : rubber, 0.18)

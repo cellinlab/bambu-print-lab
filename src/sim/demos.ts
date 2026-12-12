@@ -1,4 +1,6 @@
 import type { Path, PrintModel } from './models'
+import { wideVase } from './model-wide-vase'
+import { sixTray } from './model-six-tray'
 import { compose, intersect, mono, offset, oval, radial, rect, shape, subtract, union } from './slice-geometry'
 import type { Region, Section, XY } from './slice-geometry'
 import { layerCount, lineWidth, sampleZ, sliceSections } from './slice-paths'
@@ -337,6 +339,40 @@ function badge(z: number) {
   return sunsetLevels[z < 1 ? 0 : z < 1.8 ? 1 : z < 2.2 ? 2 : z < 2.6 ? 3 : 4]
 }
 
+// Independent multi-feature coupon. The X1E recording shows an arched
+// overhang, tapered needles, a stepped centre, bridges and a row of holes.
+function gauge(z: number): Section {
+  const row = Array.from({ length: 6 }, (_, k) => k * 8 - 20)
+  if (z <= 2)
+    return mono(
+      subtract(
+        rounded(-32, -30, 32, 30, 3),
+        ...row.map((y, i) => oval(26, y, 1.15 + 0.38 * i)),
+        ...row.map((y) => rect(29, y - 1, 33, y + 1))
+      )
+    )
+  const parts: Region[] = []
+  const h = z - 2
+  const radius = 31
+  const outer = Math.sqrt(Math.max(0, radius ** 2 - h ** 2))
+  const inner = Math.sqrt(Math.max(0, (radius - 3.4) ** 2 - h ** 2))
+  parts.push(rect(-outer, -25, -inner, -16))
+  for (const [i, y] of row.entries()) {
+    const r = 2.45 - h / (7 + 0.72 * i)
+    if (r > 0.44) parts.push(oval(-18, y * 0.88 + 7, r))
+    if (h <= (i + 1) * 2) parts.push(rect(12, y - 1.35, 18, y + 1.35))
+  }
+  if (h < 24) {
+    const r = h < 3 ? 9 : h < 13 ? 6.8 : h < 15 ? 8 : h < 21 ? 4.5 : 5.4
+    parts.push(subtract(oval(0, 4, r), oval(0, 4, Math.max(2, r - 2.4))))
+  }
+  if (h <= 10) {
+    parts.push(rect(-10, 20, -7, 25), rect(6, 20, 9, 25))
+    if (h > 8) parts.push(rect(-10, 20, 9, 25))
+  }
+  return mono(union(...parts))
+}
+
 export const demoModels: PrintModel[] = [
   supported(false),
   supported(true),
@@ -382,6 +418,16 @@ export const demoModels: PrintModel[] = [
   ),
   sliced(
     {
+      id: 'gauge',
+      name: '综合校准台',
+      description: '圆弧悬垂、六枚尖锥、阶梯、通孔、薄壁和 13 mm 桥接',
+      slots: [0],
+      size: [64, 60, 33],
+    },
+    gauge
+  ),
+  sliced(
+    {
       id: 'sunset',
       name: '山海落日浮雕',
       description: '雪峰、松林和水面晚霞，四色拼接与五级浮雕',
@@ -390,4 +436,6 @@ export const demoModels: PrintModel[] = [
     },
     badge
   ),
+  wideVase,
+  sixTray,
 ]

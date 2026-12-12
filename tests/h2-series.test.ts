@@ -162,8 +162,22 @@ test('H2C transfer follows both directions of the planner and all six right seat
   for (const f of [...exposed, ...[...exposed].reverse()]) {
     set(f, 'switcher')
     near(f.hotend, -1)
-    near(f.rack, 1)
-    for (let i = 1; i <= 6; i++) near(at('tool-nozzle-v' + i).distanceTo(at('rack-seat-' + i)), 0)
+    near(f.rack, 0)
+    for (let i = 1; i <= 6; i++) {
+      near(at('tool-nozzle-v' + i).distanceTo(at('rack-seat-' + i)), 0)
+      near(at('rack-seat-' + i).y, 333)
+    }
+  }
+  const vertical = frames.filter((f) => f.phase === 'liftBank' || f.phase === 'lowerBank')
+  assert.ok(vertical.length >= 4)
+  for (const f of vertical) {
+    near(f.x, 185)
+    assert.ok(stations.some((y) => Math.abs(f.y - y) < 1e-6))
+    assert.ok(f.rack > 0 && f.rack < 1)
+    set(f, 'switcher')
+    const k = stations.findIndex((y) => Math.abs(f.y - y) < 1e-6)
+    near(at('rack-seat-' + (k + 1)).y, 333 + 72 * f.rack)
+    near(at('rack-seat-' + ((k ^ 1) + 1)).y, 333 - 72 * f.rack)
   }
   const right = frames.find((f) => f.phase === 'wall' && f.attached === 1)!
   for (const [i, y] of stations.entries()) {
@@ -219,7 +233,7 @@ test('H2 feeds keep both buffer couplings pinned and the tube lengths stable acr
       near(curve[0].distanceTo(new T.Vector3(-196, upper ? 594 : 552, -257)), 0)
       near(head.x, x + (upper ? 25 : 0))
       near(head.z, -y)
-      near(head.y, 517)
+      near(head.y, 517 + (first.attached === 0 ? 5 : 0))
       const length = curve.slice(1).reduce((s, p, k) => s + p.distanceTo(curve[k]), 0)
       if (upper) {
         // A return loop that crosses the other line looks fine in many
@@ -277,9 +291,209 @@ test('H2C keeps both PTFE cores on the correct feeds through cut, hotend release
       for (const [i, core] of cores.entries()) {
         const slot = f.loadedByHead[i]
         const fraction = slot < 0 ? 0 : moving && i === m.head(f.slot) ? (f.phase === 'unload' ? 1 - t : t) : 1
-        near(length(core), fraction * (i ? 853 : 900), 0.05)
+        const tubeLength = i ? 853 : 900
+        const total = fraction * (tubeLength + 67)
+        near(length(core), Math.min(tubeLength, total), 0.05)
+        const wire = lookup('filament-' + (i ? 'right' : 'left'))
+        near(wire.scale.y * 67, Math.max(0, total - tubeLength))
+        near(wire.position.y + wire.scale.y * 33.5, 112)
+        assert.equal(wire.visible, total > tubeLength)
+        // Exactly one leading end. It cannot be inside the tool while
+        // there is still an empty length of guide tube behind it.
+        near(length(core) + wire.scale.y * 67, total, 0.05)
         if (slot >= 0) assert.equal('#' + core.material.color.getHexString(), colors[slot])
       }
+    }
+  }
+})
+
+test('H2S exposes a rotating three-mark feeder through the oval cap, independent of fan, camera and playback direction', () => {
+  const { set, through, lookup } = harness('h2s', [0, 2])
+  const axis = lookup('indicator-axis')
+  const shell = lookup('tool-cover')
+  const wall = through().find((f) => f.phase === 'wall')!
+  const home = axis.getWorldPosition(new T.Vector3())
+  assert.ok(!shell.getObjectByName('h2-indicator-axis'))
+  assert.equal(axis.parent?.name, 'h2-tool-indicator')
+  assert.ok(home.x > 0, 'indicator offset to the right')
+  for (const delta of [0, 11.3, 67.5, 27.1, 11.3, 0]) {
+    const f = { ...wall, lengths: [10, 0, delta, 0] }
+    set(f)
+    near(axis.rotation.z, -(10 + delta) / 5.25)
+    assert.equal(shell.visible, true)
+    const center = axis.getWorldPosition(new T.Vector3())
+    set({ ...f, time: f.time + 1.72, fan: 0.01 }, 'cut')
+    assert.equal(shell.visible, false)
+    near(axis.rotation.z, -(10 + delta) / 5.25)
+    near(center.distanceTo(axis.getWorldPosition(new T.Vector3())), 0)
+  }
+})
+
+test('H2D switch reproduces the signed height change recorded at frames 1509–1517 with a rigid right seat', () => {
+  const { lookup, set, at, through } = harness('h2d', [4, 0, 4])
+  const change = through().find((f) => f.phase === 'switch' && f.attached === 0)!
+  assert.ok(change)
+  const observed = [-26, -21, -17, -11, -4, 1, 9, 16, 22]
+  const dx = [113, 113, 113, 113, 112, 112, 112, 112, 112]
+  const arm = lookup('blocker-axis')
+  for (const n of [...observed.keys(), ...[...observed.keys()].reverse()]) {
+    const t = n / 8
+    set({ ...change, x: 75 + 12.5 - 25 * t, switchRatio: t })
+    const frame = at('tool-main'),
+      left = at('tool-nozzle-left'),
+      right = at('tool-nozzle-right')
+    near(frame.y, right.y)
+    near(left.y - frame.y, 5 - 10 * t)
+    // The two heat marks give a relative difference, not absolute Z.
+    // Lens angle, changing zoom and the original video's compression leave
+    // about 1 mm uncertainty in the linear interpolation between samples.
+    near(right.y - left.y, (observed[n] * 25) / dx[n], 1.55)
+    const contact = at('tool-blocker')
+    const pivot = arm.getWorldPosition(new T.Vector3())
+    near(contact.distanceTo(pivot), Math.hypot(12.5, 17.5))
+    near(contact.x, 75 - 12.5 + 25 * t)
+    if (n === 0 || n === 8) near(contact.distanceTo(n ? right : left), 0)
+    else assert.ok(contact.z > left.z, 'swing follows an arc in plan view')
+    near(lookup('selector-axis').rotation.z, Math.PI * t)
+  }
+})
+
+test('H2C alternating banks countertravel around neutral and preserve one cartridge for every approach', () => {
+  const { set, at, through, lookup } = harness('h2c', [1, 3, 2, 0])
+  const f = through().find((f) => f.phase === 'wall')!
+  const steps = [0, 0.38, 0.86, 1, 0.86, 0.38, 0]
+  for (const [seat, y] of stations.entries()) {
+    for (const rack of steps) {
+      set({ ...f, x: 185, y, hotend: -1, rack }, 'switcher')
+      for (const [i, pos] of stations.entries()) {
+        const center = at('rack-seat-' + (i + 1))
+        near(center.x, 185)
+        near(center.z, -pos)
+        near(center.y, 333 + (i % 2 === seat % 2 ? 72 : -72) * rack)
+        near(center.distanceTo(at('tool-nozzle-v' + (i + 1))), 0)
+      }
+      near(at('rack-seat-1').y + at('rack-seat-2').y, 666)
+    }
+  }
+  const docked = { ...f, x: 185, y: 70, hotend: 1, rack: 1 }
+  set(docked, 'switcher')
+  near(at('tool-nozzle-v2').y, 405)
+  assert.equal(lookup('tool-cover').visible, false)
+  assert.equal(lookup('tool-chest').visible, true)
+  set({ ...docked, rack: 0 }, 'cut')
+  assert.equal(lookup('tool-chest').visible, false)
+  near(at('tool-nozzle-v2').y, 405)
+  near(at('rack-seat-2').y, 333)
+})
+
+test('H2 wipers spread on contact, return clear of the purge mouth and repeat the same arc on reverse seeks', () => {
+  const { set, through, lookup, at } = harness('h2d', [0, 1])
+  const event = through().find((f) => f.phase === 'eject')!
+  assert.ok(event)
+  const station = at('waste-chute')
+  near(at('waste-brush').z - station.z, 17)
+  assert.ok(at('waste-pad').x > station.x)
+  for (const [dx, dz, spread] of [
+    [0, 0, 0],
+    [0, 17, 1],
+    [6, 17, 0],
+    [0, 17, 1],
+    [0, 0, 0],
+  ]) {
+    set({ ...event, x: station.x + dx, y: -station.z - dz }, 'waste')
+    const r = lookup('waste-lip-0-1').rotation.y
+    near(r, -0.44 + 0.157 * spread)
+    near(lookup('waste-lip-0--1').rotation.y, -r)
+    near(lookup('waste-lip--16-1').rotation.y, -0.44)
+  }
+})
+
+test('H2 cutter edge clears the strand at rest, crosses it on the engaged side and releases under reverse seek', () => {
+  for (const [machine, slots] of [
+    ['h2s', [0, 1]],
+    ['h2d', [0, 1, 4]],
+    ['h2c', [1, 3, 6, 7]],
+  ] as const) {
+    const { set, at, through } = harness(machine, [...slots])
+    const cuts = through().filter((f) => f.phase === 'cut' && f.speed === 0)
+    assert.ok(cuts.length)
+    for (const f of cuts) {
+      const side = f.attached === 1 ? 1 : -1
+      const end = f.attached === 1 ? 'right' : 'left'
+      for (const amount of [0, 0.5, 1, 0.5, 0]) {
+        set({ ...f, cut: amount, x: f.x - side * (1 - amount) * 3 }, 'cut')
+        const socket = at('tool-feed-' + end)
+        const edge = at('edge-' + end)
+        const gap = side * (edge.x - socket.x)
+        if (amount === 0) assert.ok(gap > 1, 'uncompressed lever')
+        if (amount === 1) assert.ok(gap < -1, 'cutter passes through filament')
+        near(edge.z, socket.z)
+        // Pressure point stays on the stop as the carriage advances.
+        near(side * at('strike-' + end).x + 3.2, 176, 0.13)
+        if (machine !== 'h2s') {
+          const other = end === 'left' ? 'right' : 'left'
+          assert.ok(-side * (at('edge-' + other).x - at('tool-feed-' + other).x) > 1)
+        }
+      }
+    }
+  }
+})
+
+test('H2C 2→4 follows the measured four strokes in real time, with neutral travel and no jump when a cartridge changes hands', () => {
+  const { set, at, job, lookup } = harness('h2c', [1, 3])
+  // Vertical displacement in pixels at 30 fps. Both ascents have a
+  // sub-frame entry offset. The model starts at the exact resting plane.
+  const records = [
+    [3, 32, 78, 122, 164, 175, 178, 181, 184, 186, 189],
+    [189, 185, 181, 178, 175, 159, 113, 64, 16, 0],
+    [10, 49, 92, 138, 171, 176],
+    [176, 168, 161, 161, 153, 153, 153, 152, 152, 132, 83, 36, 4, 0],
+  ]
+  const strokes: { start: number; end: number; phase: Frame['phase']; hotend: number }[] = []
+  for (let i = N; i < job.data.length; i += N) {
+    const start = job.data[i - N + C.time],
+      end = job.data[i + C.time]
+    const { phase, hotend } = sample(job, (start + end) * 0.5)
+    if (phase === 'liftBank' || phase === 'lowerBank') strokes.push({ start, end, phase, hotend })
+  }
+  assert.deepEqual(
+    strokes.map((s) => s.phase),
+    ['liftBank', 'lowerBank', 'liftBank', 'lowerBank']
+  )
+  assert.deepEqual(
+    strokes.map((s) => s.hotend),
+    [1, -1, -1, 3]
+  )
+  near(strokes[3].end - strokes[0].start, (835 - 757) / 30, 1 / 30)
+  near(strokes[1].start - strokes[0].end, 20 / 30)
+  near(strokes[3].start - strokes[2].end, 5 / 30)
+  for (const [i, values] of records.entries()) {
+    const { start, end } = strokes[i]
+    near((end - start) * 30, values.length - 1)
+    let previous = i % 2
+    for (let k = 0; k <= (values.length - 1) * 8; k++) {
+      const f = sample(job, start + k / 240)
+      assert.ok(f.rack >= 0 && f.rack <= 1)
+      assert.ok(i % 2 ? f.rack <= previous + 1e-6 : f.rack >= previous - 1e-6)
+      previous = f.rack
+      if (k % 8) continue
+      set(f, 'bank')
+      near(f.x, 185)
+      near(f.y, stations[i < 2 ? 1 : 3])
+      assert.equal(lookup('tool-cover').visible, false)
+      const rise = (at('rack-seat-6').y - 333) / 72
+      near(rise * Math.max(...values), k === 0 && i % 2 === 0 ? 0 : values[k / 8], 0.001)
+    }
+  }
+  for (const [i, key] of [
+    [1, 'tool-nozzle-v2'],
+    [3, 'tool-nozzle-v4'],
+  ] as const) {
+    const contact = strokes[i].start
+    for (const d of [-1e-5, 0, 1e-5, 0, -1e-5]) {
+      set(sample(job, contact + d), 'bank')
+      near(at(key).distanceTo(at('rack-seat-' + (i + 1))), 0, 0.001)
+      near(at(key).y, 405, 0.001)
     }
   }
 })

@@ -46,7 +46,7 @@ export function profile(id: Machine) {
     : h2
     ? [-157, -143]
     : [-128, -131]
-  const toggler: XY = id === 'x2d' ? [55, 137] : [75, 180]
+  const toggler: XY = id === 'x2d' ? [7, 137] : [75, 180]
   const pitch = id === 'x2d' ? 20.5 : 25
   const phase = swap ? '换头' : id === 'h2c' ? '换热端' : two ? '切换喷嘴' : '换料'
   const channels = p3 ? 7 : h3 ? 9 : id === 'h2c' ? 8 : two ? 5 : 4

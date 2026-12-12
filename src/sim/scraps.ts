@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mixFraction, ejectionTime, rackContact, releaseX, scraperX } from './flush'
-import { C, N, type Frame, type Job, type Mark } from './motion'
+import { C, N, phaseCode, type Frame, type Job, type Mark } from './motion'
 import { profile, type Profile } from './profiles'
 import { rearTrack } from './box-scraps'
 
@@ -61,10 +61,13 @@ function pulse(job: Job, m: Mark, spec: Profile) {
     }
   }
   const z = data[Math.max(0, end - N) + C.z]
-  // The first stationary ejection command starts immediately after a box
-  // printer's purge. Read its actual duration from the motion table.
-  const hold = spec.core ? data[end + C.time] - m.end : 0
-  return { m, start, total, volumes, hold, release: m.end + offset, speed, height: spec.bedY + (spec.a ? z : 0) }
+  // The P2S jogs its front plate with the flap closed. Release starts
+  // after all the jog strokes, at the same instant as the flap animation.
+  let eject = end
+  while (data[eject + C.phase] === phaseCode('jog')) eject += N
+  const openAt = data[eject - N + C.time]
+  const hold = spec.core ? data[eject + C.time] - openAt : 0
+  return { m, start, total, volumes, hold, openAt, release: m.end + offset, speed, height: spec.bedY + (spec.a ? z : 0) }
 }
 
 function delivered(p: ReturnType<typeof pulse>, f: Frame) {
@@ -278,7 +281,7 @@ function makePile(spec: Profile) {
       x0 = track?.z ?? launchX(coil, atLip)
     const rise = track?.vertical ?? 48 + random() * 87,
       speed = track?.forward ?? Math.max(220, p.speed * 1.83)
-    const release = track ? p.m.end + track.duration : p.release
+    const release = track ? p.openAt + track.duration : p.release
     const spin = new T.Euler((random() - 0.5) * 5.2, (random() - 0.5) * tau, Math.PI * (1.03 + random() * 1.9))
     const r = Math.min(6, 0.87 * Math.max(coil.half.x, coil.half.z))
     const floor = lowPoint(coil.geo, spin) + 0.04
@@ -473,7 +476,7 @@ export function scraps(job: Job) {
     const dt = f.time - release
     if (dt < 0) {
       if (track) {
-        const elapsed = f.time - p.m.end
+        const elapsed = Math.max(0, f.time - p.openAt)
         track.sample(elapsed, fresh.position, fresh.rotation)
         if (elapsed >= track.detach) return
         foot.applyEuler(fresh.rotation)

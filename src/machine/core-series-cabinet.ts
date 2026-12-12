@@ -368,6 +368,8 @@ export function cabinet(root: T.Group, l: Layout) {
   return (f: Frame, exploded: number, lens: string) => {
     const close = inspection.has(lens)
     for (const obj of blockers) obj.visible = !close
+    // Interior rear references remain useful behind the cutaway.
+    if (close && lens !== 'cut') rear.visible = true
     if (frontDoor) {
       frontDoor.door.visible = !close
       frontDoor.hinge.rotation.y = lens === 'cabinet' ? -1.92 : 0

@@ -5,6 +5,7 @@ import { black, rubber, gray, graphite, silver, orange, white, wire, glass, mesh
 import { filamentGeometry, flangeMaterial } from './ams'
 import { flex, spur } from './head'
 import type { Frame } from '../sim/motion'
+import { feedFraction, movingStock } from './core-series-feed'
 
 // AMS (368 × 283 × 224) and AMS 2 Pro (372 × 280 × 226).
 // The hinged dome, mounting rails and neck share the rear hinge axis.
@@ -16,7 +17,15 @@ const frost = glass(0.36, '#9fa8b0')
 const pitch = 84,
   axisZ = -14,
   spoolRadius = 99.8
-type Drive = (length: number, active: boolean, colour: string, exploded: number, time: number) => void
+type Drive = (
+  length: number,
+  active: boolean,
+  colour: string,
+  exploded: number,
+  time: number,
+  frame?: Frame,
+  inside?: boolean
+) => void
 
 function cover(unit: T.Group, prefix: string, pro: boolean, w: number, depth: number) {
   const radius = pro ? 109 : 107
@@ -387,36 +396,104 @@ function collector(unit: T.Group, prefix: string, d: number) {
 
 function sleeved(parent: T.Group, points: V[], tint: T.Material) {
   tube(parent, points, 2.05, frost).renderOrder = 4
-  tube(parent, points, 0.875, tint)
+  return tube(parent, points, 0.875, tint)
 }
 
-function buffer(parent: T.Group, second: boolean, top: number) {
+function buffer(parent: T.Group, second: boolean, top: number, tint: T.Material) {
   const bridge = part(
     parent,
     'box-buffer',
     '耗材缓冲器',
-    '一级送料器与打印头之间的缓冲环节。通过滑块和弹性元件补偿短时送料差。',
+    second
+      ? '一条供料通道。两侧弹簧支承橙色滑块，后盖及检测板可在爆炸图查看。'
+      : '一级送料器与打印头之间的缓冲环节。弹簧伸缩示意短时送料差。',
     [18, top - 106, second ? -218 : -209],
     [0, -32, -71]
   )
-  slab(bridge, 115, 46, 23, 6, 2, [0, 0, 0], graphite, false)
-  slab(bridge, 107, 38, 3, 4, 0.8, [0, 0, -12], holder, false)
-  const rear = group(bridge, [0, 0, -14])
+  slab(bridge, 115, 46, 6, 6, 1.4, [0, 0, 8.5], graphite, false)
+  slab(bridge, 115, 46, 17, 6, 0.7, [0, 0, -3], graphite, false, [contour(105, 37, 4)])
+  const rear = group(bridge, [0, 0, -1.5])
   rear.rotation.y = Math.PI
-  for (const y of second ? [-9, 9] : [0]) {
-    slab(rear, 67, 9, 1.8, 4, 0.4, [0, y, 0], rubber, false)
-    const points: V[] = []
-    for (let k = 0; k <= 120; k++)
-      points.push([13 + k * 0.15, Math.cos((k * Math.PI) / 6) * 3 + y, Math.sin((k * Math.PI) / 6) * 2.5 + 1])
-    tube(rear, points, 0.61, silver)
-    slab(rear, 7, 6, 1.3, 2, 0.38, [9, y, 1.2], white, false)
+  const cap = part(rear, 'box-buffer-cap', '缓冲器后盖', '后盖固定检测板，保护送料通道。', [0, 0, 11.6], [0, 0, 58])
+  const window = contour(second ? 33 : 76, 10, 3.6)
+  for (const curve of window.curves) {
+    if (curve instanceof T.EllipseCurve) curve.aY += 6
+    if (curve instanceof T.LineCurve) {
+      curve.v1.y += 6
+      curve.v2.y += 6
+    }
+  }
+  slab(cap, 107, 38, 3, 4, 0.6, [0, 0, 0], holder, false, [window])
+  const board = part(
+    rear,
+    'box-buffer-sensor',
+    '缓冲器检测板',
+    '检测板与滑块相邻，接线和传感器布局为示意。',
+    [0, -8, 7.7],
+    [0, -24, 27]
+  )
+  box(board, [55, 14, 1.3], [0, 0, 0], black, 0.45)
+  box(board, [18, 4.2, 2], [0, 2, 1.4], ceramic, 0.48)
+  for (let k = 0; k < 12; k++) box(board, [0.45, 2, 0.55], [1.34 * (k - 5.5), 2, 2.55], warm)
+  for (const x of [-19, 18]) {
+    box(board, [6.7, 6.8, 1.2], [x, 0, 1.22], rubber, 0.3)
+    for (let n = -2; n <= 2; n++) for (const s of sides) box(board, [1, 0.36, 0.42], [x + s * 3.65, n, 1.14], silver)
+  }
+  const slider = group(rear, [0, 6, 0])
+  slider.name = 'box-buffer-carriage'
+  const tintSlider = second ? orange : white
+  box(slider, [38, 10.3, 6.9], [0, 0, 0], tintSlider, 1.72)
+  box(slider, [30, 5.6, 1.1], [0, 0, 3.47], second ? warm : gray, 0.34)
+  for (const x of [-7, 7]) box(slider, [9, 1.4, 0.8], [x, 0, 4], black, 0.24).rotation.z = -0.26
+  for (const y of [-0.5, 12.5]) box(rear, [80, 1.7, 8], [0, y, 0], graphite, 0.3)
+  const springs = (second ? sides : [1]).map((sign) => {
+    const anchor = group(rear, [sign * 43, 6, 0])
+    anchor.rotation.y = sign > 0 ? Math.PI : 0
+    const turns = 8
+    const points: V[] = Array.from({ length: turns * 12 + 1 }, (_, k) => [
+      (24 * k) / (turns * 12),
+      4.2 * Math.cos((k * Math.PI) / 6),
+      4.2 * Math.sin((k * Math.PI) / 6),
+    ])
+    tube(anchor, points, 0.55, silver)
+    return { anchor, sign }
+  })
+  const advance = movingStock(
+    tube(
+      bridge,
+      [
+        [67, 6, 0],
+        [0, 6, 0],
+        [-67, 6, 0],
+      ],
+      0.875,
+      tint
+    ),
+    false,
+    1
+  )
+  for (const s of sides) {
+    cyl(rear, 5.6, 13, [s * 49.5, 6, 0], black, 'x')
+    cyl(slider, 3.1, 4, [s * 20.5, 0, 0], tintSlider, 'x')
+    for (const y of [-13, 13]) cyl(rear, 3.1, 16, [s * 46, y, 1.6], graphite, 'z')
   }
   for (const s of sides) {
     cyl(bridge, 5.9, 13, [s * 59, 6, 0], black, 'x')
     cyl(bridge, 3.8, 3, [s * 66, 6, 0], white, 'x')
-    for (const y of [-13, 13]) fastener(rear, [s * 46, y, 0.1], 'z', 2.05)
+    for (const y of [-13, 13]) fastener(cap, [s * 46, y, 1.55], 'z', 2.05)
   }
-  return bridge
+  return (f: Frame | undefined, t: number) => {
+    advance(t)
+    const pulse = f && f.slot < 4 && (f.phase === 'load' || f.phase === 'unload')
+    const delta =
+      !f || f.slot >= 4
+        ? 0
+        : pulse
+        ? (f.phase === 'load' ? 1 : -1) * Math.sin(Math.PI * f.ratio) * 6
+        : 2 * Math.tanh((f.feed ?? 0) / 5) * Math.sin((f.lengths[f.slot] ?? 0) / 7)
+    slider.position.x = delta
+    for (const { anchor, sign } of springs) anchor.scale.x = (24 - delta * sign) / 24
+  }
 }
 
 function externalReel(root: T.Group, h2: boolean, kit: Kit): Drive {
@@ -464,15 +541,16 @@ function externalReel(root: T.Group, h2: boolean, kit: Kit): Drive {
     [x, y + 103, z - 84],
     [x, y + 103, z - 125],
   ]
+  const remote: ReturnType<typeof movingStock>[] = []
   if (h2)
     sleeved(line, [...start, [-292, 527, -336], [-246, 574, -362], [-196, 594, -317], [-196, 594, -257]], roll.tint)
   else {
-    sleeved(
+    const incoming = sleeved(
       line,
       [...start, [206, 358, -287], [98, 329, -301], [-95, 319, -281], [-132, 344, -234], [-132, 374, -220]],
       roll.tint
     )
-    tube(
+    const through = tube(
       line,
       [
         [-132, 374, -220],
@@ -482,7 +560,7 @@ function externalReel(root: T.Group, h2: boolean, kit: Kit): Drive {
       0.875,
       roll.tint
     )
-    sleeved(
+    const outgoing = sleeved(
       line,
       [
         [-132, 434, -220],
@@ -491,14 +569,20 @@ function externalReel(root: T.Group, h2: boolean, kit: Kit): Drive {
       ],
       roll.tint
     )
+    remote.push(movingStock(incoming, true, 0), movingStock(through, true, 1), movingStock(outgoing, true, 2))
   }
-  return (length, _on, color, exploded) => {
+  return (length, _on, color, exploded, _time, f, inside) => {
+    if (!h2) {
+      post.visible = !inside
+      const t = feedFraction(f, f?.loadedByHead?.[1] ?? 4)
+      for (const set of remote) set(t)
+    }
     const { angle, r } = roll.update(length, color)
     const t = Math.atan2(-79, 103) + Math.acos(r / Math.hypot(103, 79))
     a.set(25 * Math.sin(angle * 0.083), r * Math.cos(t), r * Math.sin(t))
     b.copy(a).lerp(mouth.position, 0.45)
     strand.set(a, b, c, mouth.position)
-    line.visible = strand.mesh.visible = exploded < 0.025
+    line.visible = strand.mesh.visible = (h2 || !inside) && exploded < 0.025
   }
 }
 
@@ -523,6 +607,7 @@ function links(
   const tint = new T.MeshStandardMaterial({ color: 0xdddedf, roughness: 0.4 })
   const { x, y: top, z } = unit.position
   const out = z - d / 2
+  let positionStock: ((frame: Frame | undefined, selected: number) => void) | undefined
   if (h2) {
     const targetY = alternate ? 552 : 594
     const points: V[] = auxiliary
@@ -568,8 +653,8 @@ function links(
   } else {
     const bz = second ? -218 : -209,
       y = top - 100
-    buffer(root, second, top)
-    sleeved(
+    const compress = buffer(root, second, top, tint)
+    const incoming = sleeved(
       rear,
       [
         [0, top + 45, out - 11],
@@ -581,7 +666,7 @@ function links(
       ],
       tint
     )
-    sleeved(
+    const outgoing = sleeved(
       rear,
       [
         [-49, y, bz],
@@ -593,6 +678,14 @@ function links(
       ],
       tint
     )
+    const supply = movingStock(incoming, false, 0)
+    const deliver = movingStock(outgoing, false, 2)
+    positionStock = (f, selected) => {
+      const t = feedFraction(f, selected)
+      supply(t)
+      compress(f, t)
+      deliver(t)
+    }
     const port = second ? ([18, top - 48, -204] as V) : ([37, top - 134, -195] as V)
     cyl(rear, 6.7, 18, port, black, 'z')
     tube(
@@ -602,7 +695,7 @@ function links(
       wire
     )
   }
-  return { rear, tint }
+  return { rear, tint, positionStock }
 }
 
 export function createBoxAMS(root: T.Group, id: string) {
@@ -664,8 +757,11 @@ export function createBoxAMS(root: T.Group, id: string) {
       const fed = selected >= 4 * i && selected < 4 * i + 4
       assembly.tint.visible = selected >= 0
       assembly.tint.color.set(fed ? colors[selected] ?? '#f2ece2' : '#aeb6be')
+      assembly.positionStock?.(f, selected)
     }
-    drives.forEach((drive, k) => drive(f?.lengths[k] ?? 0, k === slot, colors[k] ?? '#e6e7e9', exploded, f?.time ?? 0))
+    drives.forEach((drive, k) =>
+      drive(f?.lengths[k] ?? 0, k === slot, colors[k] ?? '#e6e7e9', exploded, f?.time ?? 0, f, inside)
+    )
   }
   update(undefined, [], 0, '')
   return { update }

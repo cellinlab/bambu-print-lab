@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { flex } from './a-series-flex'
 import { box, cyl, group, label, mat, part, screw, tube, type V } from './kit'
+
+export { flex }
 
 const white = '#ebece9'
 const chalk = '#f7f7f4'
@@ -9,77 +12,6 @@ const alloy = mat('#afbac3', 0.74, 0.29)
 const slate = '#55595f'
 const yellow = '#ffbd27'
 const tau = Math.PI * 2
-
-/** A swept circular section with a transported frame. Keep GPU buffers when
- * the print head moves rather than rebuilding TubeGeometry on each tick. */
-export function flex(parent: THREE.Object3D, radius: number, material: THREE.Material, n = 46) {
-  const geo = new THREE.BufferGeometry()
-  const sides = 9
-  const pos = new THREE.BufferAttribute(new Float32Array((n + 1) * sides * 3), 3)
-  const nor = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3)
-  const indices: number[] = []
-  const cs: number[] = [],
-    sn: number[] = []
-  for (let j = 0; j < sides; ++j) {
-    cs.push(Math.cos((tau * j) / sides))
-    sn.push(Math.sin((tau * j) / sides))
-    for (let i = 0; i < n; ++i) {
-      const a = sides * i + j,
-        b = sides * i + ((j + 1) % sides)
-      indices.push(a, b, b + sides, a, b + sides, a + sides)
-    }
-  }
-  geo.setIndex(indices)
-  geo.setAttribute('position', pos.setUsage(THREE.DynamicDrawUsage))
-  geo.setAttribute('normal', nor.setUsage(THREE.DynamicDrawUsage))
-  const mesh = new THREE.Mesh(geo, material)
-  mesh.userData.dynamic = true
-  mesh.frustumCulled = false
-  parent.add(mesh)
-  const bezier = new THREE.CubicBezierCurve3()
-  const p = new THREE.Vector3(),
-    t = new THREE.Vector3()
-  const u = new THREE.Vector3(),
-    v = new THREE.Vector3(),
-    h = new THREE.Vector3()
-  const last = new Float64Array(12).fill(Infinity)
-  function set(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) {
-    if (
-      [a, b, c, d].every(
-        (pt, i) =>
-          Math.abs(pt.x - last[i * 3]) + Math.abs(pt.y - last[i * 3 + 1]) + Math.abs(pt.z - last[i * 3 + 2]) < 0.002,
-      )
-    )
-      return
-    ;[a, b, c, d].forEach((point, i) => point.toArray(last, i * 3))
-    bezier.v0.copy(a)
-    bezier.v1.copy(b)
-    bezier.v2.copy(c)
-    bezier.v3.copy(d)
-    u.set(0, 0, 1)
-    for (let i = 0; i <= n; ++i) {
-      const f = i / n,
-        s = 1 - f
-      bezier.getPoint(f, p)
-      t.set(0, 0, 0)
-        .addScaledVector(h.subVectors(b, a), s * s)
-        .addScaledVector(h.subVectors(c, b), 2 * f * s)
-        .addScaledVector(h.subVectors(d, c), f * f)
-        .normalize()
-      v.crossVectors(t, u).normalize()
-      u.crossVectors(v, t).normalize()
-      for (let j = 0; j < sides; ++j) {
-        const k = i * sides + j
-        h.copy(u).multiplyScalar(cs[j]).addScaledVector(v, sn[j])
-        nor.setXYZ(k, h.x, h.y, h.z)
-        pos.setXYZ(k, p.x + radius * h.x, p.y + radius * h.y, p.z + radius * h.z)
-      }
-    }
-    pos.needsUpdate = nor.needsUpdate = true
-    geo.computeBoundingSphere()
-  }
-  return { mesh, set, bezier }
-}
 
 function cover(head: THREE.Group) {
   const shell = part(
@@ -93,10 +25,24 @@ function cover(head: THREE.Group) {
   // Extruded ABS fascia with a real through-hole and rolled edge around the lens.
   const face = new THREE.Shape()
   face.moveTo(-22, 26)
+  // Four open-ended U slots, visible against the dark feeder behind
+  // the cover in the head-on purge shot (BV1mp4y1d7Xe, frame 2562).
+  for (const x of [-16.8, 16.8]) {
+    face.lineTo(x - 2.26, 26)
+    face.lineTo(x - 2.26, 27.9)
+    face.absarc(x, 27.9, 2.26, Math.PI, 0, true)
+    face.lineTo(x + 2.26, 26)
+  }
   face.lineTo(22, 26)
   face.quadraticCurveTo(25, 26, 25, 29)
   face.lineTo(25, 93)
   face.quadraticCurveTo(25, 96, 22, 96)
+  for (const x of [16.8, -16.8]) {
+    face.lineTo(x + 2.26, 96)
+    face.lineTo(x + 2.26, 94.1)
+    face.absarc(x, 94.1, 2.26, 0, -Math.PI, true)
+    face.lineTo(x - 2.26, 96)
+  }
   face.lineTo(-22, 96)
   face.quadraticCurveTo(-25, 96, -25, 93)
   face.lineTo(-25, 29)
@@ -124,20 +70,23 @@ function cover(head: THREE.Group) {
     for (const y of [27, 95]) box(shell, [3.4, 2.1, 8], [x * 16.75, y, 18.5], white, 0.7)
     box(shell, [1.6, 64, 8], [x * 25.1, 61, 18], white, 0.65)
     for (const y of [27.1, 94.9]) {
-      box(shell, [2, 3.7, 0.7], [x * 16.8, y, 26.22], '#acb1af', 0.3)
-      box(shell, [1.5, 3, 0.7], [x * 16.75, y, 26.37], white, 0.3)
+      box(shell, [2.2, 3.7, 1.8], [x * 16.8, y, 22.5], '#bcbfbd', 0.52)
+      box(shell, [1.8, 3, 0.7], [x * 16.75, y, 23.55], white, 0.3)
       cyl(shell, 1.85, 1, [x * 19, y + (y > 70 ? -4 : 4), 20.65], alloy, 'z')
     }
   }
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(12.25, 1.3, 10, 56), mat(white))
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(12.1, 1.38, 10, 56), mat(white))
   lip.position.set(6.3, 64, 26)
   shell.add(lip)
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(10.55, 0.34, 7, 56), alloy)
+  trim.position.set(6.3, 64, 26.35)
+  shell.add(trim)
   const lens = new THREE.Mesh(
     new THREE.SphereGeometry(20, 40, 10, 0, tau, 0, 0.64),
     new THREE.MeshPhysicalMaterial({
-      color: 0xd5edf9,
+      color: 0x919497,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.21,
       roughness: 0.16,
       clearcoat: 1,
       depthWrite: false,
@@ -154,7 +103,7 @@ function cover(head: THREE.Group) {
   shine.position.set(10.6, 68.4, 29.35)
   shine.rotation.set(0.09, 0.26, -0.76)
   shell.add(shine)
-  label(shell, 'Bambu Lab', [0, 37.4, 26.61], 36, 5.6, '#50545a').scale.x = 1.44
+  label(shell, 'Bambu Lab', [0, 37.4, 26.61], 36, 5.25, '#626469').scale.x = 1.52
   label(shell, 'Remove this cover for', [0, 87, 26.56], 24, 2.1, '#53565a')
   label(shell, 'hotend replacement', [0, 84.7, 26.56], 21, 2.1, '#53565a')
 }
@@ -558,6 +507,7 @@ function cooling(head: THREE.Group) {
     loft.position.x = -5.5
     loft.castShadow = loft.receiveShadow = true
     duct.add(loft)
+    if (sign < 0) group(duct, [-7.95, 7.55, -25.16]).name = 'head-wiper-pad'
     box(duct, [0.7, 3, 15], [-sign * 7.84, 7, 7], rubber, 0.3)
     box(duct, [14, 10, 12], [0, 20, -10], slate, 2.1)
     screw(duct, [sign * 7.1, 22, -10], 'x', 1.8)
@@ -644,6 +594,12 @@ function carriage(head: THREE.Group) {
   }
   box(pcb, [42, 37, 2], [0, 85, -50.4], white, 0.8)
   box(rail, [48, 5, 39], [0, 103, -29], white, 1.7)
+  // Raised collet seat between the two service slots.
+  box(rail, [44, 4, 21], [0, 103, -1], white, 1.85)
+  for (const s of [-1, 1]) {
+    box(rail, [2.7, 0.42, 14], [s * 13.4, 105, -1], rubber, 0.2)
+    box(rail, [8.6, 13.5, 16], [s * 19, 96.4, -0.8], white, 1.2)
+  }
   box(rail, [18, 8, 13], [0, 108, -34], white, 1.6)
   for (const [r, y] of [
     [6, 112],
@@ -721,7 +677,8 @@ export function createHead(beam: THREE.Group, cordFit?: { socketX: number; lengt
     [3.5, 6],
   ])
     cyl(socket, r, 3, [0, y, 0], rubber)
-  const lastPoint = new THREE.Vector3(), samplePoint = new THREE.Vector3()
+  const lastPoint = new THREE.Vector3(),
+    samplePoint = new THREE.Vector3()
   const lineAngle = Math.atan2(pinion.position.y - gear.position.y, pinion.position.x - gear.position.x)
   const pinionPhase = (((72 * lineAngle + 9 * Math.PI) % tau) - Math.PI) / 9
   function update(time: number, feed: number, fan: number, cut: number) {
@@ -754,7 +711,8 @@ export function createHead(beam: THREE.Group, cordFit?: { socketX: number; lengt
       const curve = usb.bezier
       curve.v0.copy(a)
       curve.v3.copy(d)
-      let lo = 44, hi = 590
+      let lo = 44,
+        hi = 590
       for (let i = 0; i < 12; i++) {
         const rise = (lo + hi) / 2
         b.set(a.x, a.y + rise, a.z + 22)

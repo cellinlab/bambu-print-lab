@@ -6,6 +6,44 @@ import { batch } from '../src/machine/kit'
 import type { Frame } from '../src/sim/motion'
 import { machines, profile, type BoxPrinter } from '../src/sim/profiles'
 
+test('CoreXY buffer motion follows feed direction and does not react to the remote X2D spool', () => {
+  for (const id of ['p1p', 'p1s', 'x1c', 'x1e', 'p2s', 'x2d'] as const) {
+    const root = new Group()
+    const model = mount(root, id)
+    batch(root)
+    const slider = root.getObjectByName('box-buffer-carriage')!
+    const springs = slider.parent!.children.filter((o) =>
+      o.children.some((m) => m instanceof Mesh && m.geometry instanceof TubeGeometry)
+    )
+    assert.equal(springs.length, id === 'x2d' || id === 'p2s' ? 2 : 1)
+    const stroke = (ratio: number, phase: 'load' | 'unload', slot = 1) => {
+      const frame = {
+        slot,
+        ratio,
+        phase,
+        lengths: [0, 14, 0, 0, 2],
+        loadedByHead: id === 'x2d' ? [1, 4] : [],
+        time: 4,
+      } as Frame
+      model.update(frame, [], 0, 'ams')
+      for (const n of springs) near(n.scale.x, 1 - (slider.position.x * Math.sign(n.position.x)) / 24)
+      return slider.position.x
+    }
+    near(stroke(0.5, 'load'), 6)
+    near(stroke(0.5, 'unload'), -6)
+    near(stroke(1, 'load'), 0)
+    near(stroke(0, 'unload'), 0)
+    if (id === 'x2d') {
+      near(stroke(0.5, 'load', 4), 0)
+      model.update(undefined, [], 0, 'switcher')
+      assert.equal(root.getObjectByName('box-external-route')!.visible, false)
+      model.update(undefined, [], 0, 'ams')
+      assert.equal(root.getObjectByName('box-external-route')!.visible, true)
+    }
+    near(stroke(0.5, 'load'), 6)
+  }
+})
+
 function mount(root: Group, id: BoxPrinter) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
   const ctx = { fillText() {}, fillRect() {}, beginPath() {}, fill() {}, arc() {}, translate() {} }

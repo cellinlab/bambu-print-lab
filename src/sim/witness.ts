@@ -47,3 +47,40 @@ export const witnessColors = [
   '#222831',
   '#26a9da',
 ]
+
+// P3C, BV1UjyfzrEHN at 02:26. The two small objects sit alongside one
+// another across X. A simple tile stands in for the unknown original part.
+export const p3Witness: PrintModel = {
+  id: 'handoff',
+  name: '粉 → 黄换头对照片',
+  description: '左侧机内视角 · 估计用 1、4 号位重现',
+  size: [16, 16, 10],
+  center: [-25, -41],
+  slots: [0, 3],
+  slice(height) {
+    return Array.from({ length: Math.ceil(10 / height) }, (_, i) => {
+      const slot = i < Math.round(8 / height) ? 0 : 3
+      const paths: Path[] = [
+        {
+          slot,
+          kind: 'wall',
+          points: [
+            [-33, -49],
+            [-17, -49],
+            [-17, -33],
+            [-33, -33],
+            [-33, -49],
+          ],
+        },
+      ]
+      const points: Path['points'] = []
+      for (let k = 0; k < 36; k++) {
+        const y = -48.5 + 0.42 * k
+        points.push([k % 2 ? -17.5 : -32.5, y], [k % 2 ? -32.5 : -17.5, y])
+      }
+      paths.push({ slot, kind: 'skin', points })
+      return paths
+    })
+  },
+}
+export const p3WitnessColors = ['#e85492', '#5a6573', '#adb8c8', '#ffe07f', '#9eabbd', '#61abe7', '#ececea']

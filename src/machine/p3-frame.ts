@@ -295,9 +295,18 @@ export function createP3Frame(root: T.Group) {
   const covers = [brow, hinge, rimTop, ...sides, ...drive.occluders, ...back.occluders]
   joinPlastics(body, new Set([shell, rim, black, rubber, shade]))
   return {
-    update(f: Frame, exploded: number, open: number, inside: boolean) {
+    update(f: Frame, exploded: number, open: number, inside: boolean, witness = false) {
       hinge.rotation.y = -1.8 * T.MathUtils.clamp(open, 0, 1)
       for (const object of covers) object.visible = !inside
+      if (witness) {
+        sides[1].visible = true
+        drive.occluders[1].visible = true
+        for (const obj of back.occluders) obj.visible = true
+        // Retain the far wall, lamp and the dark door lip when looking
+        // down the X axis; the camera looks through the left service panel.
+        brow.visible = true
+        hinge.visible = true
+      }
       for (const light of lights) light.intensity = (inside ? 21600 : 19400) * (1 - exploded * 0.65)
       drive.update(f)
       back.update(f)

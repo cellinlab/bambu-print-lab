@@ -1,14 +1,15 @@
 // Coordinates in the planner are bed-relative. (0,0) is the centre of the PEI sheet.
 // The renderer inverts Y for the part, then moves the bed by +Y in world Z.
 import type { Path } from './models'
-import { flushPlan, rackContact, filamentArea } from './flush'
-import { dualInventory, readDual, scheduleHeat, readHeat } from './heaters'
+import { flushPlan, filamentArea } from './flush'
+import { dualInventory, scheduleHeat } from './heaters'
 import { profile, tpu } from './profiles'
 import { enclosedDrive } from './enclosed'
 import {
   C,
   N,
   type Mark,
+  type TowerUse,
   type PrintSettings,
   type Job,
   type XY,
@@ -22,7 +23,7 @@ import {
   firstLoadMM,
 } from './timeline'
 export * from './timeline'
-const clamp = (x: number) => Math.max(0, Math.min(1, x))
+export { sample, type Frame } from './sample'
 
 function slotOrder(paths: Path[], slot: number) {
   return [...new Set(paths.map((p) => p.slot))].sort((a, b) => Number(b === slot) - Number(a === slot))
@@ -39,9 +40,14 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     wasteX = m.waste[0],
     cutX = m.cut[0]
   const match = m.h3 && settings.id === 'handoff',
-    station: XY = match ? [64, -62] : m.tower
+    p3Match = m.p3 && settings.id === 'handoff',
+    station: XY = match ? [64, -62] : p3Match ? [26, -41] : m.tower,
+    halfWidth = match ? 11 : p3Match ? 8 : 13,
+    towerDepth = match ? 12 : p3Match ? 16 : 20
   const mini = machine === 'a1mini',
-    a2 = machine === 'a2l'
+    a2 = machine === 'a2l',
+    backup = mini && settings.id === 'refill' && mono === undefined
+  let refill: Job['refill']
   let role = 0,
     supportMass = 0,
     interfaceMass = 0,
@@ -70,6 +76,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
   )
     throw Error('当前机型没有对应料盘')
   const multi = mono === undefined && layers.some((row) => row.some((p) => p.slot !== slot))
+  const towerUses = new Map<number, TowerUse>()
   const marks: Mark[] = [],
     changes = new Map<number, number>()
   const levels: number[] = [],
@@ -180,10 +187,10 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     move('travel', x, y, Z)
     if (long) dwell('recover', pull / 30, pull)
   }
-  function shake(cycles: number, dx = 10) {
+  function shake(cycles: number, dx = 10, back = a2 && layer ? 64 : 50) {
     for (let k = 0; k < cycles; k++) {
       move('shake', wasteX + dx, y, z, layer ? 300 : 500)
-      move('shake', wasteX, y, z, 50)
+      move('shake', wasteX, y, z, back)
     }
   }
   function purge(from: number) {
@@ -196,7 +203,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       // PLA startup, two 50 mm strokes and the finishing 5 mm at F200.
       for (const e of [50, 50, 5]) emit(e * filamentArea, (200 / 60) * filamentArea)
       dwell('purge', 0.1, -0.5)
-      shake(3, 19.7)
+      shake(3, mini ? 13.5 : 19.7)
       dwell('recover', 0.1, 0.5)
       return
     }
@@ -220,7 +227,8 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       }
       if (cycles) {
         dwell('purge', 3)
-        shake(cycles)
+        shake(cycles, a2 ? 13.5 : 10)
+        if (a2 && last) dwell('shake', 0.1)
       }
     }
     dwell('recover', 2 / 30, 2)
@@ -232,10 +240,11 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
         move,
         dwell,
         flush: settings.flush,
-        emit(volume, from) {
+        emit(volume, from, cool) {
           waste += volume
           changes.set(n, from)
           add('purge', x, y, z, 0, volume / 16, volume)
+          if (cool) dwell('purge', cool)
         },
         orient(next) {
           slot = next
@@ -261,27 +270,27 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       dockX(old, channels),
       -155,
       z,
-      Math.min(950, Math.max(1, Math.hypot(x - dockX(old, channels), y + 155) / 0.2))
+      Math.min(m.p3 ? 750 : 950, Math.max(1, Math.hypot(x - dockX(old, channels), y + 155) / 0.2))
     )
     if (!initial) {
       move('dock', dockX(old, channels), -193, z, 203)
-      dwell('dock', 0.52)
+      dwell('dock', m.p3 ? 0.62 : 0.52)
       attached = -1
       move('exchange', dockX(old, channels), -155, z, 368)
       dwell('exchange', 0.108)
-      move('exchange', dockX(next, channels), -155, z, 860)
+      move('exchange', dockX(next, channels), -155, z, m.p3 ? 750 : 860)
     }
     slot = next
     changes.set(n, old)
     move('pickup', dockX(next, channels), -193, z, 195)
-    dwell('pickup', 0.749)
+    dwell('pickup', m.p3 ? 0.57 : 0.749)
     attached = slot
     move('pickup', x, -155, z, 370)
     rack = 0
     if (initial) dwell('raise', 0.36)
     else {
-      const tx = lastTower >= layer ? station[0] - (match ? 11 : 13) : 0
-      const ty = lastTower >= layer ? station[1] - (match ? 6 : 10) : 0
+      const tx = lastTower >= layer ? station[0] - halfWidth : 0
+      const ty = lastTower >= layer ? station[1] - towerDepth / 2 : 0
       // The carriage waits clear of the latch as the rail starts rising.
       // It then travels towards the next station as the rail clears.
       rack = 0.84
@@ -289,7 +298,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       rack = 0.55
       move('raise', x, y, layer * height + 0.4)
       rack = 0
-      move('raise', tx, ty, z, 950)
+      move('raise', tx, ty, z, m.p3 ? 750 : 950)
     }
   }
   function change(next: number) {
@@ -304,32 +313,58 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     }
     const previous = slot
     move('travel', x, y, z + 3, 20)
+    if (backup) {
+      // BV17H4y127hw: two distinct purge events. The discarded tail is
+      // already past the feeder, so it cannot be reeled back. Times and
+      // lengths are estimates, independent of the colour flush matrix.
+      move('travel', wasteX, 0)
+      const flush = (mm: number, seconds: number) => {
+        const volume = mm * filamentArea
+        waste += volume
+        add('purge', x, y, z, 0, seconds, volume)
+      }
+      dwell('purge', 5.3)
+      flush(34, 17.3)
+      refill = { slot, endLength: used[slot] }
+      shake(4, 13.5, 94)
+      slot = next
+      dwell('load', 4.2, 104)
+      flush(56, 12)
+      dwell('purge', 1.8)
+      shake(1, 13.5, 125)
+      return
+    }
     move('travel', cutX - 3, y)
     move('cut', cutX, y, z, 10)
     dwell('cut', 0.1)
     move('cut', cutX - 3, y, z, 10)
-    dwell('unload', 2.25, -36)
+    dwell('unload', 2.25, -104)
     move('travel', wasteX, 0)
     slot = next
-    dwell('load', 3.2, 36)
+    dwell('load', 3.2, 104)
     purge(previous)
   }
   // Each color gets a separate band on the same layer. A sparse scaffold below
   // the final color change keeps later priming lines supported.
-  function tower(band: number, bands: number, prime: boolean) {
-    const half = match ? 11 : 13,
-      depth = match ? 12 : 20
+  let towerLevel = 0
+  function tower(band: number, bands: number, purpose: TowerUse) {
+    if (!band) towerLevel++
+    const prime = purpose === 'prime'
+    const half = halfWidth,
+      depth = towerDepth
     const X = station[0] - half,
       Y = station[1] - depth / 2
     const a = Y + (band * depth) / bands,
       b = Y + ((band + 1) * depth) / bands - 0.42
-    travel(X, a, layer * height)
-    const line = (u: number, v: number) => extrude('tower', u, v, layer === 1 ? 35 : match ? 138 : 85)
+    travel(X, a, towerLevel * height)
+    towerUses.set(n, purpose)
+    const line = (u: number, v: number) =>
+      extrude('tower', u, v, towerLevel === 1 ? 35 : match ? 138 : p3Match ? 136 : m.id === 'h2d' ? 112 : 85)
     line(X + half * 2, a)
     line(X + half * 2, b)
     line(X, b)
     line(X, a)
-    const pitch = layer === 1 ? 0.42 : prime ? (match ? 3.7 : swap || m.two ? 1.95 : 0.84) : 3.8
+    const pitch = towerLevel === 1 ? 0.42 : prime ? (match ? 3.7 : swap || m.two ? 1.95 : 0.84) : 3.8
     const vertical = layer % 2 === 0
     let toggle = false
     for (let u = pitch; u < (vertical ? half * 2 : b - a) - 0.22; u += pitch) {
@@ -376,7 +411,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     move('home', 0, 0, 0.15)
     move('home', 0, 0, 10)
     move('home', wasteX, 0)
-    dwell('load', 4.5, 36)
+    dwell('load', 4.5, 104)
     purge(slot)
     if (machine !== 'a1') {
       const pad = mini ? -65 : -78,
@@ -420,10 +455,15 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       dwell('level', 0.12)
     }
   move('level', x, y, 4)
-  move('prime', swap ? 85 : -20, -m.y / 2 + 0.5)
-  move('prime', x, y, height)
-  // Short front purge stripe and alternating feed-rate calibration bars.
-  if (swap) {
+  const x1 = machine === 'x1c' || machine === 'x1e'
+  move('prime', x1 ? -110 : swap ? 85 : -20, -m.y / 2 + (x1 ? 2.5 : 0.5))
+  move('prime', x, y, x1 ? 0.2 : height)
+  if (x1) {
+    // X1 0.4 mm startup template, final front line. The two E values
+    // and 0.2 mm Z are independent of the model's selected layer height.
+    add('prime', 111, y, z, 42, 0, 15 * filamentArea)
+    add('prime', x, -116, z, 10.5, 0, 0.7 * filamentArea)
+  } else if (swap) {
     extrude('prime', 125, y, 48)
     extrude('prime', 125, y + 0.46, 32)
     extrude('prime', 85, y, 55)
@@ -435,7 +475,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
   // Continuing a tall unused tower would add both time and material.
   let lastTower = 0,
     lastSlot = slot
-  if (multi)
+  if (multi && !backup)
     layers.forEach((paths, i) => {
       const order = slotOrder(paths, lastSlot)
       if (order.some((s) => s !== lastSlot)) lastTower = i + 1
@@ -457,10 +497,16 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
       dwell('photo', 0.04, 0.8)
     }
     const slots = mono !== undefined ? [mono] : slotOrder(paths, slot)
-    for (const [band, s] of slots.entries()) {
+    // Bambu Studio WipeTowerIntegration::tool_change emits a toolchange or
+    // a finish-layer pass. A retained first tool needn't also start the tower.
+    const switches = slots.length - Number(slots[0] === slot)
+    const buildSupport = layer <= lastTower && !switches && (smooth || !settings.skipSparse)
+    let band = 0
+    for (const s of slots) {
       const swapped = slot !== s
       if (swapped) change(s)
-      if (layer <= lastTower) tower(band, slots.length, swapped)
+      if (swapped && layer <= lastTower) tower(band++, switches, 'prime')
+      else if (buildSupport) tower(0, 1, layer === 1 ? 'foundation' : smooth ? 'photo' : 'sparse')
       for (const path of paths) {
         if (mono === undefined && path.slot !== s) continue
         const [start, ...others] = path.points
@@ -482,7 +528,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     move('cut', cutX, 0, z, 10)
     dwell('cut', 0.1)
     move('cut', cutX - 3, 0, z, 10)
-    dwell('unload', 2.4, -36)
+    dwell('unload', 2.4, -104)
     move('park', wasteX, 0)
     move('park', x, y, Math.min(255, z + 50))
     move('park', x, mini ? 75 : 104)
@@ -550,6 +596,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     if (!observe) {
       const m = marks.at(-1)!
       m.end = t
+      if (phase === 'tower' && towerUses.has(i)) m.towerUse = towerUses.get(i)
       if (phase === 'purge') {
         const p = (m.purge ??= { offset: i, volume: 0 })
         p.volume += data[i + C.vol]
@@ -583,6 +630,7 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     smooth,
     observations,
     changes: swaps,
+    refill,
     station,
     supportMass,
     interfaceMass,
@@ -603,146 +651,8 @@ export function plan(layers: Path[][], height: number, mono?: number, settings: 
     height,
     waste,
     auxVolume,
-    used,
+    // A spent reel never performs the reverse 104 mm drive stroke. Keep
+    // its kinematics in the timeline but exclude this stroke from usage.
+    used: refill ? used.map((mm, i) => (i === refill?.slot ? mm - 104 : mm)) : used,
   }
 }
-export function sample(job: Job, time: number) {
-  const data = job.data
-  time = Math.max(0, Math.min(job.duration, time))
-  let lo = 1,
-    hi = data.length / N - 1
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (data[mid * N] <= time) lo = mid + 1
-    else hi = mid
-  }
-  const i = lo * N,
-    j = i - N,
-    dt = time - data[j],
-    duration = data[i] - data[j]
-  const phase = names[data[i + C.phase]],
-    layer = data[i + C.layer],
-    slot = data[i + C.slot]
-  const d = data[i + C.length],
-    a = data[i + C.acc],
-    u = data[i + C.start],
-    v = data[i + C.end],
-    m = data[i + C.peak]
-  let speed = 0,
-    ratio = clamp(dt / duration)
-  if (d) {
-    const tail = duration - dt
-    speed = Math.min(m, u + a * dt, v + a * tail)
-    if (dt < (m - u) / a) ratio = (u * dt + 0.5 * a * dt * dt) / d
-    else if (tail < (m - v) / a) ratio = 1 - (v * tail + 0.5 * a * tail * tail) / d
-    else ratio = (m * dt - (m - u) ** 2 / (2 * a)) / d
-    ratio = clamp(ratio)
-  }
-  const at = (k: number) => data[j + k] + (data[i + k] - data[j + k]) * ratio
-  const flow = data[i + C.vol] * (d ? speed / d : 1 / duration)
-  const x = at(C.x),
-    y = at(C.y),
-    z = at(C.z)
-  const remaining = job.duration - time
-  // Warm-up and decay approximate the commanded thermal setpoints. During the
-  // cleaning and probing cycle a lower target helps limit material ooze.
-  const coolStart = job.cleanAt
-  const dip = 50 * clamp((time - coolStart) / 10) * clamp((job.first - time) / 10)
-  let nozzle = 22 + 198 * Math.min(1, time / 36) ** 0.85 * Math.exp(-Math.max(0, 40 - remaining) / 52) - dip
-  const bed = 22 + 38 * Math.min(1, time / 45) * Math.exp(-Math.max(0, 40 - remaining) / 136)
-  const detached =
-    ((phase === 'travel' || phase === 'park') && names[data[j + C.phase]] === 'unload') ||
-    (phase === 'park' && time >= job.unloadAt) ||
-    phase === 'cool' ||
-    phase === 'heat' ||
-    phase === 'home'
-  const spec = profile(job.machine)
-  const swap = spec.swap
-  const lengths = job.used.map((_, k) => at(C.a + k))
-  const preload: number[] = job.used.map(() => (job.loading ? 0 : 1))
-  for (const m of job.loading ?? []) {
-    const elapsed = time - m.time
-    const mm = m.slot === 7 ? elapsed * 64 : elapsed < 2.1 ? (70 * elapsed) / 2.1 : 70 + (elapsed - 2.1) * 165
-    preload[m.slot] = time >= m.end ? 1 : clamp(mm / firstLoadMM[m.slot])
-  }
-  let flush
-  if (!swap && (phase === 'load' || phase === 'purge')) {
-    let lo = 0,
-      hi = job.marks.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (job.marks[mid].end <= time) lo = mid + 1
-      else hi = mid
-    }
-    const mark = job.marks[lo + (phase === 'load' ? 1 : 0)]
-    if (mark?.purge) {
-      const { offset, volume } = mark.purge
-      let amount = 0
-      for (let n = offset; n < i; n += N) amount += data[n + C.vol]
-      if (phase === 'purge') amount += data[i + C.vol] * ratio
-      flush = { from: mark.from, amount, volume }
-    }
-  }
-  const { temps, targets } = swap ? readHeat(job.heating, time) : { temps: [nozzle], targets: [220] }
-  const attached = data[i + C.attached]
-  if (swap) nozzle = temps[attached < 0 ? slot : attached]
-  const r = clamp(at(C.rack))
-  const cutX = spec.a
-    ? spec.cut[0]
-    : spec.h2 && attached === 1
-    ? 157
-    : spec.cut[0] + (spec.id === 'x2d' ? spec.offset(attached) : 0)
-  const rack = r * r * (3 - 2 * r)
-  return {
-    time,
-    x,
-    y,
-    z,
-    phase,
-    slot,
-    flush,
-    preload,
-    detached: swap ? attached < 0 : detached,
-    hotend: data[i + C.hotend],
-    switchRatio: phase === 'switch' ? ratio : 1,
-    ...readDual(job.inventory, time, nozzle),
-    role:
-      data[i + C.role] === 2
-        ? ('interface' as const)
-        : data[i + C.role] === 1
-        ? ('support' as const)
-        : ('part' as const),
-    attached,
-    rack,
-    temps,
-    targets,
-    layer,
-    speed,
-    flow,
-    ratio,
-    feed: data[i + C.feed] * (d ? speed / d : 1 / duration),
-    nozzle,
-    bed,
-    lengths,
-    index: i,
-    beads: data[j + C.beads],
-    active: data[i + C.beads] > data[j + C.beads],
-    cut: phase === 'cut' ? clamp(1 - Math.abs(x - cutX) / 3) : 0,
-    wipe: spec.a ? rackContact(x, spec.waste[0]) : 0,
-    fan:
-      phase === 'shake'
-        ? 178 / 255
-        : phase === 'purge'
-        ? layer === 0
-          ? data[i + C.feed] > 5.01
-            ? 0
-            : 178 / 255
-          : duration > 2.98 && !flow
-          ? 178 / 255
-          : 60 / 255
-        : layer > 1 && remaining > 40
-        ? 0.8
-        : 0,
-  }
-}
-export type Frame = ReturnType<typeof sample>

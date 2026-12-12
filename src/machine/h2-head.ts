@@ -1,25 +1,12 @@
 import * as T from 'three'
 import { box, cyl, fastener, group, mat, part, tube } from './kit'
-import { slab } from './chassis-detail'
-import {
-  type H2,
-  alloy,
-  amber,
-  bedY,
-  brass,
-  charcoal,
-  graphite,
-  ink,
-  sides,
-  silver,
-  steel,
-  tau,
-  text,
-} from './h2-cabinet'
+import { blocker, front, selector } from './h2-drive'
+import { contour, slab } from './chassis-detail'
+import { stockPosition, throatLength } from './h2-feed'
+import { type H2, alloy, amber, brass, charcoal, graphite, ink, sides, silver, steel, tau, text } from './h2-cabinet'
 import type { Frame } from '../sim/motion'
-import { stations as rackY } from '../sim/profiles'
+import { vortek as makeVortek } from './h2-vortek'
 
-const rackX = 185
 const sock = mat(0x242325, 0.045, 0.79),
   nozzle = mat(0xa4998f, 0.79, 0.24)
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
@@ -75,7 +62,15 @@ function hotend(host: T.Group, key: string, title: string, side: number, inducti
   for (let i = 0; i < 6; i++) box(unit, [15.2 - i * 0.42, 1.13, 10.3], [0, 20.3 + i * 2.15, 0], graphite, 0.25)
   box(unit, [14.6, 2.55, 11], [0, 33, 0], charcoal, 0.46)
   if (induction) {
-    box(unit, [10, 11, 11], [0, 10, 0], graphite, 0.7)
+    box(unit, [11.8, 12.7, 11.7], [0, 10, 0], charcoal, 0.7)
+    box(unit, [13.9, 4.5, 11.4], [0, 17.4, 0], ink, 0.4)
+    cyl(unit, 3.6, 2.8, [0, 3.5, 0], graphite)
+    for (const s of sides) {
+      box(unit, [1.8, 14.3, 2.24], [s * 6.59, 26, 5.41], ink, 0.51)
+      box(unit, [1.5, 9.1, 8.4], [s * 6.15, 11.53, 0], graphite, 0.57)
+    }
+    box(unit, [14.2, 3.6, 12], [0, 32.8, 0], ink, 0.35)
+    box(unit, [4.1, 2.6, 10.3], [0, 36, 0], graphite, 0.42)
     for (const s of sides) box(unit, [1.32, 15, 8.5], [s * 5.5, 10.8, 0], alloy, 0.5)
     cyl(unit, 3.7, 2.2, [0, 17.5, 0], charcoal)
     box(unit, [5, 6.5, 1.1], [0, 26, 5.25], charcoal)
@@ -103,6 +98,16 @@ function hotend(host: T.Group, key: string, title: string, side: number, inducti
       steel
     )
     for (const s of sides) cyl(clip, 1.3, 10, [s * 5.83, 10, 4.9], steel)
+    // The pair of curled lugs and the sprung clasp remain on the
+    // heater underneath the removable insulating boot (BV1cAZ8YiEAV).
+    box(clip, [14.7, 10.8, 1.12], [0, 11, 5.7], steel, 0.62)
+    for (const s of sides) {
+      box(clip, [2.74, 9.85, 1.24], [s * 5.6, 11, 6.3], alloy, 0.46)
+      cyl(clip, 0.87, 10.84, [s * 3.7, 11, 6.52], steel)
+      cyl(clip, 1.18, 0.69, [s * 5.54, 11.1, 6.99], charcoal, 'z')
+    }
+    box(clip, [3.82, 10.4, 0.89], [0, 11, 6.47], graphite, 0.36)
+    for (const x of [-1.13, 1.13]) box(clip, [0.43, 8.88, 0.45], [x, 11, 6.94], steel)
     const silicone = part(
       unit,
       'h2-tool-sock-' + key,
@@ -111,128 +116,40 @@ function hotend(host: T.Group, key: string, title: string, side: number, inducti
       [0, 0, 0],
       [0, 1, 62]
     )
-    box(silicone, [17.45, 14.8, 15.2], [0, 11.64, 0], sock, 1.62)
-    box(silicone, [14.4, 5.2, 11.65], [0, 20.9, 0], charcoal, 0.61)
-    text(silicone, side > 0 ? '1.2 | 0.4' : '1.1 | 0.4', [0, 21, 5.9], 12.6, 3.2)
-    text(silicone, 'CAUTION HOT', [0, 8.55, 7.68], 12.8, 1.7, '#ffa34b')
+    box(silicone, [18.88, 16.64, 15.2], [0, 12.26, 0], sock, 1.62)
+    box(silicone, [14.41, 5.21, 11.75], [0, 5.24, 0], sock, 0.93)
+    box(silicone, [8.25, 1.72, 8.4], [0, 2.86, 0], charcoal, 0.38)
+    box(silicone, [16.4, 5.2, 11.65], [0, 22.8, 0], charcoal, 0.61)
+    // Only the nozzle size is legible. Use a nozzle pictogram
+    // beside the separator, without inventing a revision number.
+    for (const x of [-5.2, -2.85]) {
+      cyl(silicone, 0.85, 1.68, [x, 23.33, 5.76], silver)
+      cyl(silicone, 0.48, 0.74, [x, 22.11, 5.75], silver)
+    }
+    box(silicone, [0.22, 2.6, 0.19], [-0.42, 22.82, 5.83], alloy)
+    text(silicone, '0.4', [3.37, 22.88, 5.9], 5.46, 3.25)
+    text(silicone, 'CAUTION HOT', [0, 9.84, 7.68], 13.4, 1.94, '#ffa34b')
     for (let j = -1; j <= 1; j++) {
       const x = 2 * j
       tube(
         silicone,
         [
-          [x, 10.9, 7.66],
-          [x - 0.41, 12.1, 7.66],
-          [x + 0.42, 13.88, 7.66],
-          [x, 15.2, 7.66],
+          [x, 12.4, 7.66],
+          [x - 0.41, 13.63, 7.66],
+          [x + 0.42, 15.89, 7.66],
+          [x, 17.2, 7.66],
         ],
         0.2,
         amber
       )
     }
-    box(silicone, [6.8, 0.32, 0.32], [0, 10.15, 7.7], amber)
+    box(silicone, [6.8, 0.32, 0.32], [0, 11.65, 7.7], amber)
   }
   return unit
 }
 
-function rack(root: T.Group) {
-  const base = part(
-    root,
-    'h2-rack-base',
-    'Vortek 升降机构',
-    '右侧双导杆和中央同步带驱动整排感应热端，六个槽位分成三对。',
-    [0, 0, 0],
-    [169, 0, 0]
-  )
-  const lift = group(base, [rackX, bedY - 72, 0])
-  for (const s of sides) {
-    cyl(base, 3.2, 181, [204, 325, 81 * s], steel)
-    box(base, [28, 14, 17], [210, 240, s * 81], charcoal, 1.8)
-    fastener(base, [196, 240, 81 * s], 'x', 2.1, true)
-    cyl(lift, 5.9, 57, [19, 12, 81 * s], silver)
-  }
-  box(base, [35, 37, 46], [213, 246, 0], graphite, 3)
-  cyl(base, 9.6, 20, [194, 246, 0], charcoal, 'x')
-  for (const z of [-8, 8]) box(base, [6, 164, 1.8], [191, 324, z], ink, 0.32)
-  cyl(base, 8.6, 12, [191, 407, 0], silver, 'x')
-  const bar = part(
-    lift,
-    'h2-rack-bar',
-    '六位热端托架',
-    '每座设有定位槽和状态灯。下方两组回环随升降架移动。',
-    [0, 0, 0],
-    [0, 43, 0]
-  )
-  for (const h of [-11, 40]) box(bar, [12, 5, 208], [19, h, 0], charcoal, 0.85)
-  for (const z of [-81, 0, 81]) box(bar, [6.5, 53, 7], [20, 15, z], graphite, 0.56)
-  const latch = part(
-    bar,
-    'h2-rack-actuator',
-    '热端锁扣致动器',
-    '解锁右侧热端时，与打印头右侧卡扣配合。',
-    [20, 50, -90],
-    [32, 34, -20]
-  )
-  box(latch, [13, 19, 39], [0, 0, 0], graphite, 1.7)
-  box(latch, [11, 5, 13], [-9, -6, 4], steel, 0.51)
-  for (const z of [-11, 11]) fastener(latch, [-6.5, 3, z], 'x', 1.6, true)
-  for (const s of sides) {
-    const z = s * 47
-    tube(
-      bar,
-      [
-        [20, -11, z],
-        [20, -50, z],
-        [20, -66, z],
-        [20, -75, z + s * 10],
-        [20, -72, z + s * 20],
-        [20, -52, z + s * 22],
-        [20, -30, z + s * 22],
-        [20, -11, z + s * 22],
-      ],
-      2.1,
-      ink
-    )
-    for (let i = 0; i < 8; i++) box(bar, [6.8, 4.8, 6.7], [20, -20 - 6 * i, z], graphite, 0.45)
-  }
-  const hooks = rackY.map((y, i) => {
-    const dock = part(
-      bar,
-      'h2-rack-seat-' + (i + 1),
-      '感应热端座 ' + (i + 1),
-      '两片导向侧壁定位感应热端，前部数字对应从后向前的工位。',
-      [0, 0, -y],
-      [-20, 8, (i - 2.5) * 25]
-    )
-    box(dock, [6, 52, 15], [14, 14, 0], ink, 1)
-    box(dock, [29, 6, 16], [5, -9, 0], graphite, 0.5)
-    for (const s of sides) box(dock, [13, 27, 2.2], [6, 8, 8 * s], charcoal, 0.6)
-    box(dock, [4, 37, 6], [6, 10, 9.65], silver, 0.6)
-    box(dock, [12, 10, 15], [-2, -5, 0], charcoal, 1)
-    const n = text(dock, String(i + 1), [-8.1, -5, 0], 5, 7)
-    if (n) n.rotation.y = -Math.PI / 2
-    for (let j = 0; j < 4; j++) box(dock, [0.48, 1, 3.2], [-8.17, -9 + j * 2, 5.4], amber).rotation.x = 0.55
-    const light = new T.MeshBasicMaterial({ color: 0xc2f4ff })
-    box(dock, [1.3, 3.8, 3.65], [3.9, 24, 9.6], light, 0.5)
-    // Keep one physical cartridge per seat. It follows the machine axes
-    // until seated and the rack afterwards, with no duplicate display mesh.
-    const pivot = group(root)
-    hotend(pivot, 'v' + (i + 1), '感应热端 ' + (i + 1), 1, true)
-    return { dock, pivot, light }
-  })
-  const at = new T.Vector3()
-  return (frame: Frame, seat: T.Group, slot: number) => {
-    lift.position.y = bedY - 72 * (1 - clamp(frame.rack))
-    for (const [i, { dock, pivot, light }] of hooks.entries()) {
-      const inUse = slot === i
-      light.color.setHex(inUse ? 0x2c3038 : 0xc7f1ff)
-      const origin = inUse ? seat : dock
-      origin.getWorldPosition(at)
-      pivot.position.copy(root.worldToLocal(at))
-    }
-  }
-}
-
-function extruder(parent: T.Group, side: number, dual: boolean) {
+function extruder(parent: T.Group, side: number, id: H2) {
+  const dual = id !== 'h2s'
   const end = side === 1 ? 'right' : 'left'
   const title = dual ? (side === 1 ? '右' : '左') : ''
   const x = dual ? side * 12.5 : 0
@@ -282,79 +199,31 @@ function extruder(parent: T.Group, side: number, dual: boolean) {
   cyl(lever, 3.93, 6, [0, 0, 0], alloy, 'z')
   fastener(lever, [0, 0, 3.22], 'z', 2.18)
   box(lever, [4.5, 5.4, 12], [side * 0.75, -37, -4.6], graphite, 0.52)
-  box(lever, [17, 1.2, 8], [-8.5 * side, -39, -8], steel, 0.3)
-  box(lever, [6.5, 8, 14], [side * 5.8, -7, -4], graphite, 0.65)
+  const cutter = group(lever, [-side * 10.1, -39, -10.8])
+  cutter.name = 'h2-edge-' + end
+  box(cutter, [14.3, 1.2, 8], [side * 7.15, 0, 0], steel, 0.29)
+  const strike = group(lever, [side * 5.8, -14.5, -4])
+  strike.name = 'h2-strike-' + end
+  box(strike, [6.4, 8, 14], [0, 0, 0], graphite, 0.65)
   const winding = Array.from({ length: 61 }, (_, i): [number, number, number] => [
     side * (4.6 + i * 0.152),
     91 + 1.63 * Math.sin((tau * i) / 8),
     8 + 1.63 * Math.cos((tau * i) / 8),
   ])
   tube(feeder, winding, 0.37, steel)
-  return (f: Frame, mm: number) => {
+  const corePaint = new T.MeshStandardMaterial({ color: 0xd1d3d6 })
+  const strand = cyl(feeder, 0.875, throatLength, [0, 74, 0], corePaint)
+  strand.name = 'h2-filament-' + end
+  strand.userData.dynamic = true
+  return (f: Frame, mm: number, colors: string[]) => {
+    const { slot, throat } = stockPosition(f, id, dual && side === 1)
+    corePaint.color.set(colors[slot] ?? '#d1d3d6')
+    strand.visible = throat > 0
+    strand.scale.y = throat / throatLength
+    strand.position.y = 112 - throat / 2
     for (const [i, r] of rollers.entries()) r.rotation.z = (sides[i] * mm) / 4.9
     const cut = dual && f.attached !== (side === 1 ? 1 : 0) ? 0 : clamp(f.cut)
-    pivot.rotation.z = -side * cut * 0.18
-  }
-}
-
-// The twin extruder has a central drive and two ribbed links under
-// the removable front cover. The tooth counts and ratios are illustrative.
-function linkage(parent: T.Group) {
-  const mount = part(
-    parent,
-    'h2-tool-linkage',
-    '双路传动机构',
-    '中央传动轮和两侧连杆。齿数及传动比例按外观估算。',
-    [0, 0, 0],
-    [0, 40, 70]
-  )
-  const wheel = (h: number, r: number, count: number, material: T.Material) => {
-    const hub = group(mount, [0, h, 11])
-    cyl(hub, r, 2.4, [0, 0, 0], material, 'z', count)
-    for (let i = 0; i < count; i++) {
-      const a = (tau * i) / count
-      box(hub, [1, 1.38, 2.2], [(r + 0.25) * Math.sin(a), (r + 0.25) * Math.cos(a), 0], material).rotation.z = -a
-    }
-    cyl(hub, r * 0.66, 0.68, [0, 0, 1.39], silver, 'z')
-    cyl(hub, 2.4, 1.1, [0, 0, 1.67], graphite, 'z')
-    fastener(hub, [0, 0, 2.15], 'z', 1.76)
-    return hub
-  }
-  const drive = wheel(61, 14.6, 40, ink)
-  const pinion = wheel(91, 5.4, 15, alloy)
-  for (let i = 0; i < 3; i++) {
-    const a = (tau * i) / 3
-    box(drive, [7, 3.3, 0.44], [6.4 * Math.sin(a), 6.4 * Math.cos(a), 1.82], charcoal, 0.19).rotation.z = -a
-  }
-  cyl(mount, 3.8, 11, [0, 80.65, 8.3], graphite)
-  for (let k = 0; k < 6; k++) cyl(mount, 4.6, 0.82, [0, 76.25 + k * 1.72, 8.3], steel).rotation.z = 0.17
-  for (const s of sides) {
-    const link = group(mount, [s * 15, 78, 11.4])
-    box(link, [4.2, 25, 2], [0, 3, 0], silver, 0.87).rotation.z = s * 0.31
-    box(link, [4.1, 20, 2], [s * 1.5, -14, 0], silver, 0.82).rotation.z = -s * 0.21
-    box(link, [1.75, 17, 0.58], [0, 3, 1], graphite, 0.24).rotation.z = s * 0.31
-    box(link, [1.4, 15, 0.58], [s * 1.5, -14, 1], graphite, 0.26).rotation.z = -s * 0.21
-    for (const [x, y] of [
-      [-3.8, 15],
-      [-1.4, 4.4],
-      [3, -8],
-      [0, -22],
-    ]) {
-      cyl(link, 2.6, 2.86, [s * x, y, 0], alloy, 'z')
-      fastener(link, [s * x, y, 1.47], 'z', 1.26)
-    }
-    for (const [x, y, r] of [
-      [-1, 10, 0.85],
-      [-3.5, 5, -0.75],
-      [-3, 0, 0.86],
-      [3.5, -14, -0.56],
-    ]) {
-      box(link, [6, 1.22, 0.9], [s * x, y, 0.9], alloy, 0.23).rotation.z = s * r
-    }
-  }
-  return (length: number) => {
-    drive.rotation.z = length / 14.6
-    pinion.rotation.z = (-drive.rotation.z * 40) / 15
+    pivot.rotation.z = -side * cut * 0.2
   }
 }
 
@@ -376,14 +245,17 @@ function fanAndDucts(parent: T.Group, dual: boolean, vortek: boolean) {
   }
   for (const s of sides) {
     if (vortek && s === 1) {
-      // The open right flank admits the induction hotend horizontally.
+      // The induction pickup descends between the short duct and the fork.
       box(ducts, [10, 29, 13], [8, 24, -23], charcoal, 1.65)
       box(ducts, [12, 6.3, 17], [9, 10, -17], graphite, 0.91).rotation.x = 0.24
       for (let i = -2; i <= 2; i++) box(ducts, [1.3, 2, 0.6], [9 + i * 2.1, 8, -8.6], ink, 0.19)
       continue
     }
     const x = s * (dual ? 27.7 : 16)
-    box(ducts, [10, 28, 28], [x, 21, -1], charcoal, 2.8)
+    box(ducts, [10, 29, 28], [x, 21, -1], charcoal, 2.8)
+    box(ducts, [dual ? 8.7 : 8.15, 7.7, 20], [x - s * 1.8, 8.85, 1.65], ink, 1.75).rotation.z = -s * 0.24
+    text(ducts, 'Bambu Lab', [x + s * 5.03, 27, 0], 16.3, 3.42)?.rotation.set(0, (s * Math.PI) / 2, 0)
+    if (dual) box(ducts, [9, 12, 19], [x, 35.6, -6.6], charcoal, 1.88)
     box(ducts, [10, 29, 14], [x, 30, -18], charcoal, 1.9).rotation.x = -0.62
     const lip = group(ducts, [x - s * 2.7, 8.75, 0])
     lip.rotation.z = -s * 0.5
@@ -391,6 +263,20 @@ function fanAndDucts(parent: T.Group, dual: boolean, vortek: boolean) {
     for (let k = -2; k <= 2; k++) box(lip, [5.3, 0.35, 2.3], [0, -3.79, k * 2.9], ink, 0.1)
   }
   box(ducts, [39, 35, 21], [0, 45, -43], charcoal, 5).rotation.x = -0.51
+  // Two narrow light apertures reflected on the nozzle socks in the
+  // front view. These illuminate the camera's field below the heat sinks.
+  const light = new T.MeshBasicMaterial({ color: 0xd5eaff })
+  for (const s of sides) {
+    if (vortek && s > 0) {
+      // The short right duct sits behind the Vortek latch. Mount the
+      // illuminator on its lip, clear of the landing fork and cartridge.
+      box(ducts, [2, 10, 8], [13.74, 14.9, -13.81], charcoal, 0.53)
+      box(ducts, [1.13, 7.22, 0.61], [13.74, 14.9, -9.62], light, 0.21)
+    } else {
+      const x = dual ? s * 22.9 : s * 11.3
+      box(ducts, [0.82, 9.6, 3.1], [x - s * 0.65, 15, 5.4], light, 0.41).rotation.z = -s * 0.13
+    }
+  }
   const lens = part(
     parent,
     'h2-tool-camera',
@@ -435,71 +321,80 @@ export function printHead(root: T.Group, carriage: T.Group, id: H2) {
     for (const h of [49, 95]) fastener(back, [s * (dual ? 23 : 18), h, 1], 'z', 1.88)
   }
   const air = fanAndDucts(block, dual, vortek)
-  const gear = dual ? linkage(block) : undefined
-  const feed = dual ? [extruder(block, -1, true), extruder(block, 1, true)] : [extruder(block, -1, false)]
-  const guard = part(
+  const gear = dual ? selector(block) : undefined
+  const feed = dual ? [extruder(block, -1, id), extruder(block, 1, id)] : [extruder(block, -1, id)]
+  const cover = front(block, id)
+  const chest = part(
     block,
-    'h2-tool-cover',
-    '前部防护盖',
-    '前盖独立拆分，可查看下方送丝机构及热端锁扣。',
+    'h2-tool-chest',
+    '挤出机护板',
+    '前盖下方的固定护板。热端交接可见完整护板，切料特写可直接查看护板后的传动机构。',
     [0, 0, 0],
-    [0, 45, 118]
+    [0, 23, 95]
   )
-  const outer = dual ? 54 : 46
-  const translucent = new T.MeshPhysicalMaterial({
-    color: 0x373d42,
-    metalness: 0.14,
-    clearcoat: 0.62,
-    roughness: 0.23,
-    opacity: 0.69,
-    transparent: true,
-    depthWrite: false,
-  })
-  slab(guard, outer, 65, dual ? 4.3 : 8, 6, 0.96, [0, 72, 16.4], id === 'h2d' ? translucent : silver, false)
-  for (const s of sides)
-    box(guard, [3, 60, 16], [s * (outer / 2 - 1.7), 72, 9], id === 'h2d' ? translucent : silver, 1.12)
-  if (!dual) {
-    cyl(guard, 14.6, 1.4, [0, 75, 20.7], graphite, 'z')
-    cyl(guard, 12.64, 1.5, [0, 75, 20.87], ink, 'z')
-    cyl(guard, 8.5, 1.6, [0, 75, 21], silver, 'z')
-    for (let k = 0; k < 14; k++) {
-      const a = (tau * k) / 14
-      box(guard, [3.4, 0.66, 0.76], [10.5 * Math.cos(a), 75 + 10.5 * Math.sin(a), 21.84], silver).rotation.z = a + 0.2
+  if (dual) box(chest, [46, 59, 1.32], [0, 72, 17], graphite, 1.14)
+  else {
+    slab(chest, 39, 59, 1.23, 3.6, 0.44, [0, 72, 12.45], graphite, false, [contour(30.6, 19, 9.45)])
+    for (const s of sides)
+      for (let i = 0; i < 4; i++) box(chest, [7.64, 1.03, 0.51], [s * 12.5, 48 + i * 2.73, 13.31], ink, 0.29)
+  }
+  box(chest, [dual ? 45 : 38, 6.7, 3.1], [0, 41.2, 15.5], charcoal, 0.55)
+  for (const s of sides) {
+    for (const h of [47, 63, 96]) fastener(chest, [s * (dual ? 19.8 : 16.7), h, 17.7], 'z', 1.47)
+    if (dual) {
+      box(chest, [2.8, 25, 2], [s * 15.7, 71.5, 17.62], silver, 0.48).rotation.z = -s * 0.45
+      box(chest, [2.3, 16, 2], [s * 15.6, 89.2, 17.62], silver, 0.42).rotation.z = s * 0.66
+      box(chest, [2.34, 29.3, 2], [s * 10.32, 56.4, 17.62], alloy, 0.45)
+      text(chest, s < 0 ? 'Extruder L' : 'Extruder R', [s * 10.84, 94.46, 18.78], 11.2, 2.28)
+      fastener(chest, [s * 9.46, 52, 18.67], 'z', 1.52)
     }
   }
-  text(guard, 'Bambu Lab', [0, 48, id === 'h2d' ? 18.72 : 20.5], 33, 5.6)
-  const status = new T.MeshBasicMaterial({ color: 0xd2f9fb })
-  box(guard, [31, 1.6, 1.02], [0, 98, id === 'h2d' ? 18.6 : 20.55], status, 0.47)
+  if (dual) {
+    cyl(chest, 9.72, 0.96, [0, 70.2, 17.66], charcoal, 'z')
+    cyl(chest, 6.32, 1.6, [0, 70.2, 17.73], graphite, 'z')
+    for (const y of [55, 70.2, 85.7]) fastener(chest, [0, y, 18.62], 'z', 1.83)
+    box(chest, [2.9, 10.7, 1.4], [0, 44.7, 17.37], ink, 0.71)
+    box(chest, [3.4, 8.7, 1.04], [0, 90.36, 17.36], ink, 0.52)
+  }
   const first = group(block, [dual ? -12.5 : 0, 0, 0])
   hotend(first, 'left', dual ? '左热端' : '单热端', -1)
   const second = group(block, [12.5, 0, 0])
-  const transfer = vortek ? rack(root) : undefined
+  const transfer = vortek
+    ? makeVortek(root, (pivot, i) => hotend(pivot, 'v' + (i + 1), '感应热端 ' + (i + 1), 1, true))
+    : undefined
   if (dual && !vortek) hotend(second, 'right', '右热端', 1)
-  const shutter = group(block)
+  const shutter = dual ? blocker(block) : undefined
   let latch: T.Group | undefined
   if (dual) {
-    const pad = part(
-      shutter,
-      'h2-tool-blocker',
-      '联动挡料片',
-      '非工作热端抬起后，挡片横移至其喷口下方，减少渗料。',
-      [0, 0, 0],
-      [0, -27, -18]
+    const rail = part(
+      block,
+      'h2-tool-lift',
+      '左热端升降线轨',
+      '右侧热端座固定，左侧沿线轨升降。下行切换左喷嘴，上行让出右喷嘴。',
+      [-12.5, 29, -9],
+      [-28, -17, -36]
     )
-    box(pad, [7.4, 1.2, 23], [0, -0.65, -8], graphite, 0.46)
-    box(pad, [12, 2.2, 10], [0, -1.16, 0], ink, 0.65)
-    cyl(pad, 2.37, 0.36, [0, -0.18, 0], sock)
-    box(pad, [5.4, 14, 4.7], [0, 5.4, -17], charcoal, 0.61)
-    cyl(pad, 3.5, 4, [0, 12, -17], alloy, 'z')
+    box(rail, [10, 34, 4], [0, 0, 0], steel, 0.33)
+    for (const y of [-12, 0, 12]) fastener(rail, [0, y, 2], 'z', 1.35)
+    box(first, [16, 15, 2.5], [0, 27, -6], alloy, 0.27)
+    for (const s of sides) box(first, [1.54, 15, 4], [s * 6.68, 27, -8], graphite, 0.42)
+  }
+  {
     const camera = part(
       block,
       'h2-tool-sidecam',
       '工具头定位相机',
-      '侧装镜头用于识别平台标识及双喷嘴偏移校准。',
-      vortek ? [11, 24, -26] : [36, 24, 0],
+      dual ? '侧装镜头用于识别平台标识及双喷嘴偏移校准。' : '侧面小型观察镜头随工具头移动。',
+      vortek ? [32, 26, -3] : dual ? [36, 24, 0] : [25.75, 34, 6],
       [36, 0, 24]
     )
     box(camera, [11, 14, 15], [0, 0, 0], charcoal, 2)
+    // Square grille visible beside the right duct in BV1HJ5yzEESD.
+    box(camera, [8.65, 10.51, 0.84], [0, 0.3, 7.58], graphite, 0.94)
+    box(camera, [7.19, 9.37, 0.54], [0, 0.3, 8.1], ink, 0.52)
+    for (const side of sides)
+      box(camera, [3.58, 0.61, 0.54], [1.62 * side, 0.35, 8.38], graphite, 0.19).rotation.z = -side * 0.31
+    box(camera, [0.62, 6.88, 0.54], [0, 2.11, 8.48], graphite, 0.15)
     cyl(camera, 4.2, 2, [0, -7, 0], ink)
     cyl(camera, 2.4, 2.3, [0, -7, 0], mat(0x162132, 0.55, 0.13))
     if (vortek) {
@@ -513,30 +408,37 @@ export function printHead(root: T.Group, carriage: T.Group, id: H2) {
       )
       box(base, [15, 26, 5], [0, 21, -8], graphite, 1)
       for (let i = 0; i < 6; i++) cyl(base, 4.3, 0.82, [0, 10 + i * 1.6, -7.5], brass)
+      box(base, [4.2, 6.7, 16.2], [9.21, 31, -1.24], charcoal, 0.88)
+      box(base, [10.56, 6.71, 4.52], [5.24, 31, -8.04], graphite, 0.66)
+      for (const y of [29.38, 32.62]) cyl(base, 0.71, 6.61, [9.4, y, 5.16], alloy, 'x')
       latch = group(base, [6, 31, 5.8])
       box(latch, [8, 4.8, 4], [0, 0, 0], steel, 0.8)
     }
   }
-  return (f: Frame, colors: string[], lens: string) => {
-    const t = f.phase === 'switch' ? clamp(f.switchRatio) : 1
-    const right = dual ? (f.attached === 1 ? t : 1 - t) : 0
+  return (f: Frame, colors: string[], lens: string, right: number) => {
     const x = f.x - (dual ? 25 * (right - 0.5) : 0)
     carriage.position.x = x
-    first.position.y = right * 5
-    second.position.y = (1 - right) * 5
-    shutter.position.set((0.5 - right) * 25, 5 - 3.2 * Math.sin(right * Math.PI) ** 2, 0)
+    // Nozzle coordinates are relative to the active print plane. The
+    // corresponding 5 mm bed compensation is factored out in h2-series.
+    // The right socket stays rigid in carriage coordinates.
+    first.position.y = dual ? 10 * right - 5 : 0
+    shutter?.(right)
     air.rotation.z = f.time * f.fan * 93
-    status.color.set(colors[f.slot] ?? '#c7effd')
     const rightIndex = f.hotend
     transfer?.(f, second, rightIndex)
     if (latch) latch.position.x = rightIndex < 0 ? 9 : 6
-    gear?.(f.lengths.reduce((a, b) => a + b, 0))
     const leftSide = (k: number) => id === 'h2s' || (vortek ? k >= 4 : k < 4)
-    for (const [i, drive] of feed.entries()) {
-      const distance = f.lengths.reduce((sum, n, k) => sum + (leftSide(k) === (i === 0) ? n : 0), 0)
-      drive(f, distance)
+    let leftMM = 0,
+      rightMM = 0
+    for (const [i, len] of f.lengths.entries()) {
+      if (leftSide(i)) leftMM += len
+      else rightMM += len
     }
-    guard.visible = lens !== 'cut' && lens !== 'switcher'
+    gear?.(leftMM, rightMM, right)
+    feed[0](f, leftMM, colors)
+    feed[1]?.(f, rightMM, colors)
+    cover(lens, leftMM)
+    chest.visible = lens !== 'cut' && (vortek || lens !== 'switcher')
     return x
   }
 }

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>实机与仿真对照 · Print Lab</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --panel: #161c23;
+      --line: #2b3640;
+      --soft: #a2b1bd;
+      --real: #69dbc7;
+      --sim: #ffc17b;
+    }
+    body {
+      margin: 0;
+      background: #0c1117;
+      color: #eff4f8;
+      font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      margin: auto;
+      max-width: 1840px;
+      padding: 2vw 3vw 24px;
+    }
+    header,
+    section,
+    aside,
+    footer,
+    figcaption,
+    nav,
+    article {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button,
+    select,
+    a {
+      font: inherit;
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 7px 13px;
+      border-radius: 7px;
+    }
+    a {
+      color: var(--real);
+    }
+    button:hover,
+    select:hover,
+    a:hover {
+      background: #242e38;
+    }
+    button:focus-visible,
+    a:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--real);
+    }
+    b {
+      font-weight: 600;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(19px, 2vw, 30px);
+      letter-spacing: 0.01em;
+    }
+    small,
+    #desc,
+    footer {
+      color: var(--soft);
+      font-size: 13px;
+    }
+    nav {
+      justify-content: start;
+      margin: 18px 0 22px;
+      gap: 6px;
+    }
+    nav button {
+      font-size: 14px;
+      padding: 6px 12px;
+    }
+    nav button[aria-current='true'],
+    #play {
+      background: var(--real);
+      color: #102129;
+      border-color: var(--real);
+      font-weight: 600;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+      flex: 1;
+    }
+    figure b {
+      color: var(--real);
+    }
+    figure + figure b {
+      color: var(--sim);
+    }
+    figcaption {
+      padding: 6px 2px;
+      color: var(--soft);
+      font-size: 14px;
+    }
+    figure div {
+      height: min(26.35vw, 48vh);
+      background: #05090c;
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      min-height: 0;
+      min-width: 0;
+      grid-area: 1/1;
+    }
+    section {
+      flex-wrap: nowrap;
+      gap: 1vw;
+    }
+    #meter {
+      font-size: 25px;
+      font-weight: 500;
+    }
+    #phase {
+      color: var(--sim);
+    }
+    input[type='range'] {
+      width: 100%;
+      margin: 8px 0 14px;
+      accent-color: var(--real);
+      cursor: pointer;
+    }
+    aside {
+      margin-top: 10px;
+    }
+    #play {
+      min-width: 86px;
+    }
+    #events {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 13px 0;
+    }
+    #events button {
+      white-space: nowrap;
+      font-size: 13px;
+      padding: 6px 11px;
+    }
+    #events button[aria-current='true'] {
+      border-color: var(--sim);
+      color: var(--sim);
+    }
+    #data {
+      background: var(--panel);
+      padding: 12px 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    #data span {
+      color: var(--soft);
+      font-size: 13px;
+    }
+    #data b {
+      display: block;
+      font-size: 16px;
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+    }
+    #desc {
+      margin: 14px 0;
+    }
+    @media (max-width: 760px) {
+      main {
+        padding: 12px;
+      }
+      nav {
+        margin: 8px 0;
+        gap: 4px;
+      }
+      nav button {
+        font-size: 12px;
+        padding: 5px 8px;
+      }
+      section {
+        display: grid;
+        grid-template-columns: 1fr;
+      }
+      figure div {
+        height: min(51vw, 28vh);
+      }
+      figcaption,
+      small {
+        font-size: 12px;
+      }
+      button,
+      select,
+      a {
+        font-size: 13px;
+        padding: 6px 10px;
+      }
+      #data {
+        padding: 8px;
+      }
+      #data b {
+        font-size: 13px;
+      }
+      #meter {
+        font-size: 18px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>实机与仿真对照</h1>
+      <small id="mode"></small>
+    </header>
+    <nav id="models" aria-label="选择机型"></nav>
+    <header>
+      <h1 id="title"></h1>
+      <b id="meter"></b>
+    </header>
+    <section>
+      <figure>
+        <figcaption><b id="author"></b><span id="pts"></span></figcaption>
+        <div><img alt="原片画面" id="left" /></div>
+      </figure>
+      <figure>
+        <figcaption><b id="phase"></b><span id="time"></span></figcaption>
+        <div><img alt="同一时刻的仿真画面" id="right" /></div>
+      </figure>
+    </section>
+    <aside>
+      <article>
+        <button id="play">播放</button><button id="prev">上一帧</button><button id="next">下一帧</button
+        ><button id="zero">对齐点</button
+        ><select id="rate" aria-label="速度">
+          <option value=".1">0.1×</option>
+          <option value=".25">0.25×</option>
+          <option value=".5">0.5×</option>
+          <option value="1" selected>1×</option>
+        </select>
+      </article>
+      <small id="counter"></small>
+    </aside>
+    <input type="range" id="bar" aria-label="逐帧定位" min="0" step="1" />
+    <article id="data"></article>
+    <div id="events" aria-label="仿真动作"></div>
+    <p id="desc"></p>
+    <footer>
+      <span>空格播放或暂停 · ← → 逐帧 · 数值来自右侧仿真</span>
+      <article>
+        <a id="lab" target="_blank" rel="noopener">打开本机仿真</a><a id="csv">逐帧数据</a
+        ><a id="ref" target="_blank" rel="noopener">实拍来源 ↗</a>
+      </article>
+    </footer>
+  </main>
+  <script src="data.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    let q,
+      i = 0,
+      playing = false,
+      events = [],
+      since = 0,
+      at = 0,
+      run = 0,
+      cache = new Map(),
+      ticket = 0
+    const pair = (n) => {
+      const item = q.frames[n]
+      if (!cache.has(n)) {
+        const arr = ['a', 'b'].map((k) => {
+          const im = new Image()
+          im.src = q.machine + '/' + k + item.n + '.jpg'
+          return im
+        })
+        cache.set(n, arr)
+      }
+      return cache.get(n)
+    }
+    const fmt = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(3).padStart(6, '0')
+    function draw(index) {
+      i = Math.min(q.frames.length - 1, Math.max(0, index))
+      const j = i,
+        f = q.frames[i],
+        images = pair(i),
+        token = ++ticket
+      const show = () => {
+        if (token !== ticket) return
+        $('left').src = images[0].src
+        $('right').src = images[1].src
+        $('meter').textContent = (f.t >= 0 ? '+' : '') + f.t.toFixed(3) + ' s'
+        $('pts').textContent = fmt(f.pts) + ' · #' + f.n
+        $('phase').textContent = '仿真 · ' + f.phase
+        $('time').textContent = '第 ' + f.layer + ' 层 · ' + fmt(f.sim)
+        $('counter').textContent = j + 1 + ' / ' + q.frames.length + ' 帧'
+        $('bar').value = j
+        const changing = ['p3c', 'h3c'].includes(q.machine)
+        const cells = [
+          [changing ? '当前打印头' : '料位', changing ? (f.tool ? f.tool + ' 号' : '抓手空载') : f.slot + ' 号'],
+          ['X / mm', f.x.toFixed(2)],
+          ['Y / mm', f.y.toFixed(2)],
+          ['Z / mm', f.z.toFixed(2)],
+          ['送丝 / mm/s', f.feed.toFixed(2)],
+          ['流量 / mm³/s', f.flow.toFixed(2)],
+        ]
+        if (q.machine === 'h2c') cells.push(['右侧热端', f.hotend ? f.hotend + ' 号' : '空座'])
+        if (['h3c', 'h2c', 'p3c'].includes(q.machine)) cells.push(['挂架行程', (f.rack * 100).toFixed(1) + '%'])
+        $('data').innerHTML = cells.map(([k, v]) => '<div><span>' + k + '</span><b>' + v + '</b></div>').join('')
+        for (const e of events) e.button.setAttribute('aria-current', e.start <= j && e.end >= j)
+      }
+      if (images.every((m) => m.complete && m.naturalWidth)) show()
+      else
+        Promise.all(images.map((im) => im.decode()))
+          .then(show)
+          .catch(() => {
+            if (token === ticket) $('counter').textContent = '缺少本地画面'
+          })
+      for (let a = i + 1; a <= Math.min(i + 14, q.frames.length - 1); a++) pair(a)
+      for (const k of cache.keys()) if (k < i - 5 || k > i + 15) cache.delete(k)
+    }
+    function pause() {
+      run++
+      playing = false
+      $('play').textContent = i === q.frames.length - 1 ? '重播' : '播放'
+    }
+    function seek(index) {
+      draw(index)
+      pause()
+    }
+    function play() {
+      if (playing) {
+        pause()
+        return
+      }
+      if (i === q.frames.length - 1) draw(0)
+      playing = true
+      const id = ++run
+      $('play').textContent = '暂停'
+      since = performance.now()
+      at = q.frames[i].t
+      const tick = () => {
+        if (!playing || id !== run) return
+        const t = at + ((performance.now() - since) * Number($('rate').value)) / 1000
+        let j = i
+        while (j + 1 < q.frames.length && q.frames[j + 1].t <= t) j++
+        if (i !== j) draw(j)
+        if (i === q.frames.length - 1) pause()
+        else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }
+    function select(item) {
+      q = item
+      pause()
+      cache.clear()
+      events = []
+      $('events').replaceChildren()
+      for (const b of $('models').children) b.setAttribute('aria-current', b.dataset.id === item.machine)
+      $('title').textContent = q.name + '　' + q.title
+      $('mode').textContent = ['p3c', 'x2d', 'h3c'].includes(q.machine)
+        ? '按片内计时还原 · 默认 1×'
+        : '按视频帧率 · 默认 1×'
+      $('author').textContent = '实拍 · ' + q.author
+      $('csv').href = q.machine + '/timeline.csv'
+      $('ref').href = q.url
+      const cycle = { p3c: 1, h3c: 1, h2c: 9, h2d: 2, x2d: 1, a1mini: 1, a1: 1, a2l: 1, p2s: 1 }[q.machine]
+      $('lab').href =
+        'http://127.0.0.1:5191/?machine=' +
+        q.machine +
+        '&model=' +
+        q.model +
+        (q.machine === 'x2d' ? '&tower=off' : '') +
+        (cycle ? '&cycle=' + cycle : '')
+      $('desc').textContent = q.note
+      $('bar').max = q.frames.length - 1
+      $('rate').value = '1'
+      for (let k = 0; k < q.frames.length; k++) {
+        const name = q.frames[k].phase
+        if (events.length && events.at(-1).name === name) {
+          events.at(-1).end = k
+          continue
+        }
+        const b = document.createElement('button')
+        b.onclick = () => seek(k)
+        b.textContent = name
+        events.push({ name, start: k, end: k, button: b })
+      }
+      for (const e of events)
+        if (e.end - e.start >= 2 && !['空移', '回抽', '复位进料'].includes(e.name)) $('events').append(e.button)
+      $('events').scrollLeft = 0
+      draw(0)
+      $('play').textContent = '播放'
+    }
+    for (const item of catalog) {
+      const b = document.createElement('button')
+      b.dataset.id = item.machine
+      b.textContent = item.name
+      b.onclick = () => {
+        location.hash = item.machine
+        select(item)
+      }
+      $('models').append(b)
+    }
+    $('play').onclick = play
+    $('prev').onclick = () => seek(i - 1)
+    $('next').onclick = () => seek(i + 1)
+    $('zero').onclick = () => seek(q.zero - q.start)
+    $('bar').oninput = (e) => seek(+e.target.value)
+    $('rate').onchange = () => {
+      if (playing) {
+        pause()
+        play()
+      }
+    }
+    window.onkeydown = (e) => {
+      if (e.target.tagName === 'SELECT' || (e.key === ' ' && e.target.tagName === 'BUTTON' && e.target.id !== 'play'))
+        return
+      if (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        if (e.key === ' ') play()
+        else seek(i + (e.key === 'ArrowRight' ? 1 : -1))
+      }
+    }
+    const fromHash = () => catalog.find((c) => c.machine === location.hash.slice(1)) || catalog[0]
+    window.onhashchange = () => {
+      if (q !== fromHash()) select(fromHash())
+    }
+    select(fromHash())
+  </script>
+</html>

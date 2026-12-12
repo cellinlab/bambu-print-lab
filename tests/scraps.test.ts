@@ -51,12 +51,21 @@ for (const machine of machines) {
       seek(p.end)
       assert.ok(fresh.geometry.drawRange.count > partial)
       const back = m.h2 ? -256 : m.cabinet === 478 ? -203 : -194.5
+      let opened = p.end
+      if(machine === 'p2s'){
+        const jog = job.marks.find(mark=>mark.time===p.end && mark.phase==='jog')!
+        near(jog.end - jog.time, 1.4, 0.01)
+        seek(jog.time+0.233)
+        near(fresh.rotation.x,0)
+        assert.ok(neck.visible && fresh.visible)
+        opened=jog.end
+      }
       if (m.core) {
-        const { index, phase } = sample(job, p.end)
+        const { index, phase } = sample(job, opened)
         assert.equal(phase, 'eject')
-        const hold = job.data[index] - p.end
+        const hold = job.data[index] - opened
         const at = hold * 0.6
-        seek(p.end + at)
+        seek(opened + at)
         assert.ok(!neck.visible)
         near(fresh.rotation.x, 1.18 * T.MathUtils.smoothstep(0.6, 0.12, 0.71))
         const hinge = new T.Vector3(m.waste[0], m.bedY - 8, -m.waste[1] - (m.h2 ? 10 : 18))
@@ -65,7 +74,7 @@ for (const machine of machines) {
         near(onFlap.y, 1 - bounds.min.y)
         let crossed = false
         for (let step = 0; step < 450; ++step) {
-          seek(p.end + step * 0.002)
+          seek(opened + step * 0.002)
           assert.ok(fresh.visible && fresh.position.y > 0)
           if (fresh.position.z > back) continue
           near(fresh.position.x, m.h2 ? -88 : -58)
@@ -81,7 +90,7 @@ for (const machine of machines) {
         seek(p.end + 0.075)
         assert.ok(!neck.visible && fresh.position.x < m.waste[0] - 25)
       }
-      const airborne = p.end + (m.h2 ? 0.69 : m.core ? 0.495 : 0.085)
+      const airborne = opened + (m.h2 ? 0.69 : m.core ? 0.495 : 0.085)
       const [a, b, c] = [0, 0.01, 0.02].map((dt) => {
         seek(airborne + dt)
         assert.ok(fresh.visible)

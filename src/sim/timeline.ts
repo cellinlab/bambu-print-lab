@@ -9,6 +9,7 @@ export type PrintSettings = {
   preload?: boolean
   smooth?: boolean
   tower?: boolean
+  skipSparse?: boolean
   flush?: number
 }
 export const h3Colors = [
@@ -34,6 +35,7 @@ export const phases = {
   slideTip: '空座换位',
   fetchTip: '装入热端',
   lowerBank: '热端架落下',
+  jog: '拨动清料挡板',
   eject: '清料落槽',
   support: '支撑主体',
   interface: '支撑接触面',
@@ -48,7 +50,7 @@ export const phases = {
   load: '进料',
   purge: '冲刷排废',
   shake: '甩料',
-  brush: '擦嘴',
+  brush: '机械擦嘴',
   level: '热床调平',
   prime: '引料线',
   travel: '空移',
@@ -104,7 +106,9 @@ export const C = {
   role: 27,
 } as const
 export const N = 28
+export type TowerUse = 'foundation' | 'sparse' | 'prime' | 'photo'
 export type Mark = {
+  towerUse?: TowerUse
   phase: Phase
   time: number
   end: number
@@ -136,6 +140,7 @@ export type Job = {
   station: XY
   supportMass: number
   interfaceMass: number
+  refill?: { slot: number; endLength: number }
   loading?: Mark[]
   heating: HeatWindow[][]
   inventory?: ReturnType<typeof dualInventory>

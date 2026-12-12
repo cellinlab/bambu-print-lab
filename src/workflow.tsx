@@ -99,15 +99,21 @@ export function buildSteps(job: Job) {
   }
   add('support', '支撑主体', Grid2X2, 'model', job.observations.support ?? [], 0.3, 1, true)
   add('interface', '支撑接触面', Waypoints, 'tip', job.observations.interface ?? [], 0.3, 0.25, true)
+  add('brushPrint', '机械擦嘴', BrushCleaning, 'switcher', print('brush'), 0.25, 1)
   add('photo', '摄影停靠', Camera, 'printer', print('photo'), 0.55)
   const tower = marks('tower')
-  const afterSwap = job.marks.filter(
-    (m, i) =>
-      m.phase === 'tower' &&
-      ['shake', 'raise', 'eject', 'settle', 'lowerBank', 'load'].includes(job.marks[i - 1]?.phase)
+  const afterSwap = tower.filter((m) => m.towerUse === 'prime')
+  add(
+    'scaffold',
+    '垫高塔身',
+    Cone,
+    'tower',
+    tower.filter((m) => m.towerUse === 'sparse' || m.towerUse === 'foundation'),
+    0.5
   )
+  add('steady', cfg.swap ? '换头后稳压' : '切换后稳压', Cone, 'tower', afterSwap, 0.5, 0.5)
   const swaps = job.changes > 0
-  if (swaps) group(h3 ? '整头切换' : cfg.two ? '喷嘴与材料切换' : '换料与清理')
+  if (swaps) group(job.refill ? '同料续打' : h3 ? '整头切换' : cfg.two ? '喷嘴与材料切换' : '换料与清理')
   else if (!h3) group('开机清料特写')
   if (h3) {
     const windows = new Map(job.heating.flat().map((w) => [w.start, w]))
@@ -129,10 +135,15 @@ export function buildSteps(job: Job) {
     add('slideTip', '空座换位', MoveHorizontal, 'bank', print('slideTip'), 0.38, 0.25)
     add('fetchTip', '装入热端', Unplug, 'bank', print('fetchTip'), 0.4, 0.25)
     add('lowerBank', '热端架落下', ArrowDownToLine, 'bank', print('lowerBank'), 0.15, 0.25)
+    add('jog', '拨动清料挡板', MoveHorizontal, 'waste', marks('jog'), 0.12, 0.25)
     add('eject', '清料落槽', Droplet, 'waste', print('eject').length ? print('eject') : start('eject'), 0.12, 0.25)
     add('cut', '换料', Scissors, 'follow', cfg.a ? marks('cut').slice(0, -1) : print('cut'), 0.45)
     add('unload', '退料', RotateCcw, 'ams', cfg.a ? marks('unload').slice(0, -1) : print('unload'), 0.22, 0.5)
-    add('load', '进料', CircleDot, 'ams', print('load'), 0.31, 0.5)
+    if (job.refill) {
+      add('tail', '排尽尾料', Droplet, 'section', print('purge').slice(0, 1), 0.46)
+      add('refill', '备料送入', CircleDot, 'ams', print('load'), 0.31, 0.5)
+      add('resume', '甩料续打', ChevronsRight, 'waste', print('shake').slice(-1), 0.005, 0.1)
+    } else add('load', '进料', CircleDot, 'ams', print('load'), 0.31, 0.5)
     add('purge', '冲刷排废', BrushCleaning, 'follow', print('purge'), 0.54)
     if (cfg.a)
       add(
@@ -155,16 +166,17 @@ export function buildSteps(job: Job) {
   if (cfg.a) add('lastPull', '收尾退料', RotateCcw, 'ams', marks('unload').slice(-1), 0.21, 0.5)
   add('park', '停靠', House, 'printer', marks('park').slice(-1), 0.38)
   add('cool', '冷却', Fan, 'model', marks('cool'), 0.28, 5)
-  const ids =
-    cfg.two && swaps
-      ? ['switch', 'storeTip', 'interface', 'cut', 'tower', 'fetchTip']
-      : h3
-      ? swaps
-        ? ['lower', 'exchange', tower.length ? 'tower' : 'pickup']
-        : ['level', 'prime', tower.length ? 'tower' : 'first']
-      : swaps
-      ? ['cut', 'purge', tower.length ? 'tower' : 'shake']
-      : ['level', 'startupPurge', tower.length ? 'tower' : 'prime']
+  const ids = job.refill
+    ? ['tail', 'refill', 'resume']
+    : cfg.two && swaps
+    ? ['switch', 'storeTip', 'interface', 'cut', 'tower', 'fetchTip']
+    : h3
+    ? swaps
+      ? ['lower', 'exchange', tower.length ? 'tower' : 'pickup']
+      : ['level', 'prime', tower.length ? 'tower' : 'first']
+    : swaps
+    ? ['cut', 'purge', tower.length ? 'tower' : 'shake']
+    : ['level', 'startupPurge', tower.length ? 'tower' : 'prime']
   const all = groups.flatMap((g) => g.steps)
   const shortcuts = ids.flatMap((key) => all.filter((s) => s.key === key)).slice(0, 3)
   return { groups, shortcuts }
@@ -173,14 +185,17 @@ export function buildSteps(job: Job) {
 export function Process({
   settings,
   multi,
+  refill,
   save,
 }: {
   settings: PrintSettings
   multi: boolean
+  refill?: boolean
   save: (s: PrintSettings) => void
 }) {
   const [smooth, setSmooth] = useState(!!settings.smooth)
   const [tower, setTower] = useState(settings.tower !== false)
+  const [skipSparse, setSkipSparse] = useState(!!settings.skipSparse)
   const [load, setLoad] = useState(!!settings.preload)
   const [flush, setFlush] = useState(settings.flush ?? 0)
   const cfg = profile(settings.machine ?? 'a1'),
@@ -216,13 +231,28 @@ export function Process({
       <p>
         {smooth
           ? '本次逐层建塔。'
+          : refill
+          ? '两卷使用相同材料。默认续打时不建塔。'
           : !multi
           ? '当前只有一路耗材，常规打印只画引料线。'
           : tower
-          ? '只建到最后一次切换所在层。'
+          ? skipSparse
+            ? '仅切换时在较低的塔顶稳压。'
+            : '切换后在塔上稳压。中间没切换的层只垫高塔身，最后一次切换后停止。'
           : '已关闭。模拟中可能少用料，未计算欠挤出缺陷。'}
       </p>
-      {cfg.p3 ? (
+      {multi && tower && !smooth && (
+        <>
+          <label>
+            <input type="checkbox" checked={skipSparse} onChange={(e) => setSkipSparse(e.target.checked)} />
+            跳过稀疏塔层
+          </label>
+          <p>实验选项。只在切换层建塔，喷嘴需回到较低高度。本仿真未检测与高件碰撞的风险。</p>
+        </>
+      )}
+      {refill ? (
+        <p>旧料排尽后从 4 号送入同色备料。两段排废分别按 34 和 56 mm 线材估算，沿用实拍中的两轮甩料。</p>
+      ) : cfg.p3 ? (
         <p>标配五头，此处选装两枚 0.4 mm 打印头。七路均从已手动穿丝的状态开始，打印时由 AMS 3P 送料。</p>
       ) : h3 ? (
         <>
@@ -248,7 +278,12 @@ export function Process({
           <p>仅在同一个喷嘴更换耗材时生效。开机排废、引料线和擦料塔单独计算。自定义颜色只改外观。</p>
         </>
       )}
-      <button className="outline" onClick={() => save({ smooth, tower, preload: load, flush: flush || undefined })}>
+      <button
+        className="outline"
+        onClick={() =>
+          save({ smooth, tower, skipSparse: tower && !smooth && skipSparse, preload: load, flush: flush || undefined })
+        }
+      >
         应用并重新切片
       </button>
     </div>
@@ -259,6 +294,14 @@ export function frameHint(frame: Frame | undefined, h3: boolean) {
   const warming = frame?.targets.findIndex((t, k) => t > 0 && k !== frame.attached && frame.temps[k] < t - 0.1) ?? -1
   return !frame
     ? ''
+    : frame.towerUse === 'prime'
+    ? (h3 ? '换头后稳压' : '切换后稳压') + ' · ' + frame.z.toFixed(2) + ' mm'
+    : frame.towerUse === 'photo'
+    ? '摄影后恢复压力'
+    : frame.towerUse
+    ? frame.towerUse === 'foundation'
+      ? '铺塔底 · 未换料'
+      : '垫高塔身 · 未换料'
     : h3
     ? frame.phase === 'load'
       ? (frame.slot === 7 ? '手动旁路' : '自动进料') +
@@ -304,7 +347,7 @@ export function StepList({
   return (
     <>
       <p>
-        {job.layers.length} 层 · {job.changes} 次{h3 ? '换头' : '材料切换'} · 预计用料{' '}
+        {job.layers.length} 层 · {job.changes} 次{job.refill ? '续料' : h3 ? '换头' : '材料切换'} · 预计用料{' '}
         {job.used.reduce((sum, l, i) => sum + grams(i, l, h3), 0).toFixed(2)} g
       </p>
       <p className="usage">

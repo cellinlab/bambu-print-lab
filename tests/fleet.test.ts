@@ -212,7 +212,7 @@ test('H2C eight-colour path changes induction hotends only on the right and flus
     assert.equal(phases.includes('purge'), !right && !switching)
     if (right) {
       const transit = spans.filter((s) => s.f.phase === 'slideTip')
-      assert.ok(transit.every((s) => s.f.hotend === -1 && s.f.rack === 1))
+      assert.ok(transit.every((s) => s.f.hotend === -1 && s.f.rack === 0))
       const deposit = spans.find((s) => s.f.phase === 'storeTip' && s.row[C.length] === 0)!
       const fetch = spans.find((s) => s.f.phase === 'fetchTip' && s.row[C.length] === 0)!
       assert.ok(deposit.start < transit[0].start && transit.at(-1)!.end < fetch.start)
@@ -264,7 +264,7 @@ test('each machine exposes only compatible models, with isolated slot remapping 
       )
     }
     assert.equal(names.has('spectrum'), m.h3)
-    assert.equal(names.has('handoff'), m.h3)
+    assert.equal(names.has('handoff'), m.swap)
     assert.equal(names.has('koi'), m.h3 || machine === 'h2c')
     for (const id of [
       'support-interface',

@@ -25,7 +25,9 @@ export function cycles(job: Job): Cycle[] {
       const next = d[i + C.slot],
         old = last < 0 ? -1 : d[last + C.slot]
       if (old !== -1 && next !== old) {
-        const kind = m.swap
+        const kind = job.refill
+          ? '续料'
+          : m.swap
           ? '换头'
           : m.head(old) !== m.head(next)
           ? '切换喷嘴'

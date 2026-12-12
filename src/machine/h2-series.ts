@@ -22,6 +22,7 @@ import {
   tau,
 } from './h2-cabinet'
 import { printHead } from './h2-head'
+import { stockPosition } from './h2-feed'
 
 function thread() {
   const winding = Array.from({ length: 46 * 18 + 1 }, (_, i) => {
@@ -253,7 +254,8 @@ function services(root: T.Group, id: H2) {
     [waste[0], bedY, -waste[1]],
     [0, -15, -147]
   )
-  slab(purge, 46, 32, 11, 3, 0.67, [0, -9, 0], charcoal, true, [contour(37, 23, 2.1)])
+  const cover = group(purge)
+  slab(cover, 46, 32, 11, 3, 0.67, [0, -9, 0], charcoal, true, [contour(37, 23, 2.1)])
   const flap = part(
     purge,
     'h2-waste-flap',
@@ -264,8 +266,39 @@ function services(root: T.Group, id: H2) {
   )
   box(flap, [33, 2, 20], [0, 0, 10], alloy, 0.35)
   cyl(flap, 1.6, 38, [0, 0, 0], steel, 'x')
-  for (const s of sides) box(purge, [3, 30, 33], [20 * s, -22, 0], graphite, 0.6)
-  box(purge, [44, 34, 2], [0, -19, 15], charcoal, 0.6)
+  const exitLip = group(purge)
+  for (const s of sides) {
+    box(cover, [3, 30, 33], [20 * s, -22, 0], graphite, 0.61)
+    box(purge, [3.64, 11.12, 8.1], [21.2 * s, -8.26, -9.77], charcoal, 0.66)
+    cyl(purge, 2.38, 5.47, [21.2 * s, -8, -10], silver, 'x')
+    fastener(purge, [24 * s, -8, -10], 'x', 1.7, s < 0)
+  }
+  // External return spring and the crank share the flap's pivot axis.
+  const rotor = group(flap, [24.9, 0, 0])
+  box(rotor, [2.55, 3.68, 13.85], [0, 0, 5.31], alloy, 0.48)
+  cyl(rotor, 2.56, 3, [0, 0, 11.7], graphite, 'x')
+  const torsion = new T.Mesh(
+    new T.TubeGeometry(
+      new T.CatmullRomCurve3(
+        Array.from(
+          { length: 98 },
+          (_, j) =>
+            new T.Vector3(
+              -25.1 + j * 0.063,
+              -8 + 3.26 * Math.cos((tau * j) / 12),
+              -10 + 3.26 * Math.sin((tau * j) / 12)
+            )
+        )
+      ),
+      147,
+      0.31,
+      7,
+      false
+    ),
+    steel
+  )
+  purge.add(torsion)
+  box(cover, [44, 34, 2], [0, -19, 15], charcoal, 0.6)
   box(purge, [44, 34, 2], [0, -19, -15], charcoal, 0.6)
   // Cant the first run towards the back before crossing the rear lead
   // screw. Each successive ring is the XZ section at a lower elevation.
@@ -306,7 +339,7 @@ function services(root: T.Group, id: H2) {
   chute.computeVertexNormals()
   const sleeve = new T.Mesh(chute, metal)
   sleeve.castShadow = sleeve.receiveShadow = true
-  purge.add(sleeve)
+  exitLip.add(sleeve)
   // Fixed housings and inspection fasteners above the rear filter.
   box(climate, [401, 33, 20], [0, 414, -232], charcoal, 1.4)
   for (let x = -168; x <= 168; x += 56) {
@@ -320,14 +353,68 @@ function services(root: T.Group, id: H2) {
     purge,
     'h2-waste-brush',
     '喷嘴清洁器',
-    '柔性刮条与硅胶凸点位于热床后缘。',
-    [0, -4.5, 18.2],
+    'V 形导入口与刮料片装在排废口前缘，右侧有橙色硅胶清洁垫。实际清洁路径取决于机型固件。',
+    [0, 0, 17],
     [-49, 3, 18]
   )
-  box(brush, [43, 5.2, 8], [0, -1, 0], graphite, 0.72)
-  for (let j = -6; j <= 6; j++)
-    for (const z of [-1.8, 1.8]) cyl(brush, 1.06, 3.8, [j * 2.8, 2.35, z], mat(0xa5acaa), 'y', 9)
-  box(brush, [38, 4.4, 1], [0, 2.41, -3.6], amber, 0.28)
+  const pad = part(
+    brush,
+    'h2-waste-pad',
+    '喷嘴擦拭垫',
+    '软质橙色硅胶件以两个内侧卡耳固定，外侧为平面。',
+    [15.72, -3.31, 0.9],
+    [19, 11, 12]
+  )
+  box(pad, [14.1, 5.47, 9.48], [0, 0, 0], amber, 0.61)
+  box(pad, [13.5, 5.82, 2.44], [0, -2.7, 4.33], amber, 0.62)
+  for (const s of sides) box(pad, [3.3, 4.66, 4.5], [s * 3.33, -3.27, -0.71], amber, 0.42)
+  box(brush, [52, 7, 11], [0, -10.47, 0.12], graphite, 0.69)
+  box(brush, [16, 7.9, 9.5], [15.7, -9.3, 0.78], charcoal, 0.74)
+  for (const x of [-19.6, 20.1]) {
+    box(purge, [10.2, 8.4, 14.2], [x, -6.36, -16.3], graphite, 0.66)
+    fastener(purge, [x, -2.1, -18.6], 'y', 1.72)
+  }
+  box(purge, [53, 14.26, 22.8], [0, -10.4, -26], charcoal, 1.34)
+  const fingers: T.Group[][] = []
+  const spacing = id === 'h2s' ? [0] : [0, -16]
+  for (const x of spacing) {
+    box(brush, [15.1, 4.54, 11.7], [x, -5.5, -0.64], charcoal, 0.62)
+    box(brush, [13.59, 2.31, 10.13], [x, -3.52, 0.66], silver, 0.33)
+    fastener(brush, [x, -2.18, 3.8], 'y', 1.6)
+    fingers.push(
+      sides.map((s) => {
+        const lip = group(brush, [x + 4.25 * s, -3, -5])
+        lip.name = 'h2-waste-lip-' + x + '-' + s
+        box(lip, [2.55, 2.32, 8.4], [0, 0, 3.6], steel, 0.31)
+        box(lip, [1.78, 3.6, 9.58], [0, 1.55, 3.99], ink, 0.6)
+        for (let j = 0; j < 4; j++) box(lip, [1, 1.54, 0.81], [-s * 0.86, 2.5, 0.83 + 1.46 * j], charcoal, 0.25)
+        return lip
+      })
+    )
+  }
+  // Keep the material on its mesh through lens changes so that the
+  // application's traversal can always dispose every uploaded material.
+  const clearCase = (body: T.Group) => {
+    const local: T.MeshStandardMaterial[] = []
+    body.traverse((m) => {
+      if (m instanceof T.Mesh && m.material instanceof T.MeshStandardMaterial) {
+        m.userData.dynamic = true
+        m.material = m.material.clone()
+        local.push(m.material)
+      }
+    })
+    return (view: boolean) => {
+      for (const surface of local) {
+        if (surface.transparent === view) continue
+        surface.transparent = view
+        surface.opacity = view ? 0.13 : 1
+        surface.depthWrite = !view
+        surface.needsUpdate = true
+      }
+    }
+  }
+  const caseView = clearCase(cover)
+  const chuteView = clearCase(exitLip)
   const triggers = part(
     root,
     'h2-tool-stops',
@@ -337,9 +424,9 @@ function services(root: T.Group, id: H2) {
     [0, 0, 105]
   )
   for (const s of id === 'h2s' ? [-1] : sides) {
-    box(triggers, [41, 14, 16], [203 * s, bedY + 77, 149], charcoal, 1.3)
-    cyl(triggers, 5, 17, [182 * s, bedY + 77, 149], steel)
-    cyl(triggers, 6, 10, [182 * s, bedY + 77, 149], graphite)
+    box(triggers, [41, 14, 16], [203 * s, bedY + 72, 149], charcoal, 1.3)
+    cyl(triggers, 5, 17, [182 * s, bedY + 72, 149], steel)
+    cyl(triggers, 6, 10, [182 * s, bedY + 72, 149], graphite)
   }
   if (id !== 'h2s') {
     const station = part(
@@ -351,10 +438,21 @@ function services(root: T.Group, id: H2) {
       [55, -20, -100]
     )
     box(station, [47, 16, 24], [0, -14, -6], graphite, 2)
+    box(station, [47, 14, 35], [0, -15, -33], charcoal, 1.15)
     box(station, [40, 8, 7], [0, -6, 2], ink, 0.8)
     for (const s of sides) cyl(station, 3.2, 7, [12.5 * s, -5, 2], silver)
   }
-  return (f: Frame) => {
+  return (f: Frame, lens: string) => {
+    caseView(lens === 'waste')
+    chuteView(lens === 'waste')
+    const contact =
+      f.phase === 'eject' || f.phase === 'brush'
+        ? 1 - T.MathUtils.smoothstep(Math.abs(waste[1] - 17 - f.y), 0.6, 5.7)
+        : 0
+    for (const [index, pair] of fingers.entries()) {
+      const spread = contact * (1 - T.MathUtils.smoothstep(Math.abs(f.x - waste[0] - spacing[index]), 0.7, 4.7))
+      for (const [j, lip] of pair.entries()) lip.rotation.y = -sides[j] * (0.44 - 0.157 * spread)
+    }
     // The coil uses the same angle relative to this pivot in rearTrack.
     const lift =
       f.phase === 'eject' && f.speed === 0 ? T.MathUtils.smoothstep(f.ratio, 0.12, 0.71) : f.phase === 'purge' ? 0 : 1
@@ -518,10 +616,7 @@ function hoses(root: T.Group, id: H2) {
     const draw = feedTube(buffer)
     return (f: Frame, colors: string[]) => {
       const right = upper && id !== 'h2s'
-      const live = id === 'h2s' || right === (id === 'h2c' ? f.slot < 4 : f.slot === 4)
-      const transfer = live && (f.phase === 'load' || f.phase === 'unload')
-      const slot = transfer ? f.slot : (f.loadedByHead[+right] ?? (live && !f.detached ? f.slot : -1))
-      const fill = transfer ? (f.phase === 'load' ? f.ratio : 1 - f.ratio) : slot >= 0 ? 1 : 0
+      const { live, slot, fill } = stockPosition(f, id, right)
       spring.position.x = -59 + Math.min(6, Math.max(-6, f.feed * 0.38)) * Number(live)
       socket.localToWorld(at.set(0, 112, 0))
       buffer.worldToLocal(at)
@@ -539,7 +634,8 @@ export function createH2Series(root: T.Group, id: H2) {
   const moveBed = lift(printer, id)
   const moving = group(printer, [0, bedY, 0]),
     carriage = group(moving)
-  const setDrive = axes(printer, moving)
+  const gantry = group(printer)
+  const setDrive = axes(gantry, moving)
   const head = printHead(printer, carriage, id)
   const feed = hoses(printer, id)
   const clear = services(printer, id)
@@ -555,12 +651,21 @@ export function createH2Series(root: T.Group, id: H2) {
     update(f: Frame, colors: string[], exploded: number, lens: string) {
       enclosure(f, exploded, lens)
       moving.position.z = -f.y
-      const x = head(f, colors, lens)
+      const t = f.phase === 'switch' ? T.MathUtils.clamp(f.switchRatio, 0, 1) : 1
+      const right = id === 'h2s' ? 0 : f.attached === 1 ? t : 1 - t
+      const compensation = id === 'h2s' ? 0 : (1 - right) * 5
+      // Render in the active nozzle's reference plane. The real dual
+      // machine compensates at the bed, so apply the inverse transform to
+      // the guide system while leaving the deposited layers at 405 - z.
+      moving.position.y = bedY + compensation
+      gantry.position.y = compensation
+      harness.position.y = bedY - 385 - 12 + compensation
+      const x = head(f, colors, lens, right)
       setDrive(x, f.y)
       moveBed(f.z)
       bend(x, -f.y)
       feed(f, colors)
-      clear(f)
+      clear(f, lens)
     },
   }
 }

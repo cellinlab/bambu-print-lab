@@ -30,7 +30,7 @@ import {
 } from './h3-bridge'
 // Side elevations of the cast shell, with the two actual triangular openings
 // and the circular hot-end fan opening. Local outline X is world Z.
-function shroud(carriage: T.Group, sign: number) {
+function shroud(carriage: T.Group, sign: number, p3 = false) {
   const side = part(
     carriage,
     'h3-tool-cover-' + (sign < 0 ? 'l' : 'r'),
@@ -58,11 +58,12 @@ function shroud(carriage: T.Group, sign: number) {
   const fan = new T.Path()
   fan.absarc(-10, 30, 11.1, 0, tau)
   if (sign > 0) face.holes.push(fan)
-  for (const y of [31, 57]) {
+  const broad = p3 && sign < 0
+  for (const y of broad ? [27, 56] : [31, 57]) {
     const p = new T.Path()
     p.moveTo(-55, y)
-      .lineTo(-43, y + 10)
-      .lineTo(-55, y + 19)
+      .lineTo(broad ? -39 : -43, y + (broad ? 12 : 10))
+      .lineTo(-55, y + (broad ? 23 : 19))
       .closePath()
     face.holes.push(p)
   }
@@ -85,7 +86,7 @@ function shroud(carriage: T.Group, sign: number) {
   }
   // Recesses behind the open truss are in shadow, with a bearing boss visible
   // through each window from the rear chamber camera.
-  box(side, [1.2, 49, 15], [-sign * 4, 54, -48], inset, 0.5)
+  box(side, [1.2, broad ? 56 : 49, broad ? 18 : 15], [-sign * 4, 54, -48], broad ? dark : inset, 0.5)
   for (const cy of [40, 66]) cyl(side, 2.5, 1.9, [-sign * 3.5, cy, -51], satin, 'x')
   for (const cy of [24, 79]) {
     cyl(side, 6.5, 6.4, [0, cy, -34], graphite, 'x')
@@ -117,7 +118,7 @@ function shroud(carriage: T.Group, sign: number) {
   return wheel
 }
 
-function makeCarriage(carriage: T.Group) {
+function makeCarriage(carriage: T.Group, p3: boolean) {
   const back = part(
     carriage,
     'h3-tool-carrier',
@@ -251,7 +252,7 @@ function makeCarriage(carriage: T.Group) {
     cyl(r, 0.63, 0.9, [0, 3, 3.6], s < 0 ? satin : dark, 'z', 10)
     return r
   })
-  shroud(carriage, -1)
+  shroud(carriage, -1, p3)
   const fan = shroud(carriage, 1)!
   return (f: Frame, attached: number) => {
     // There is one drive shared by all tools. Its angle must not reset on pickup.
@@ -617,7 +618,7 @@ export function createH3Tools(parent: T.Group, p3 = false) {
   const belts = makeBridge(rails, p3 ? 166 : 195)
   const chain = energyChain(root, p3 ? 154 : 193)
   const carriage = group(beam)
-  const drive = makeCarriage(carriage)
+  const drive = makeCarriage(carriage, p3)
   const station = group(root)
   const trim = facade(station, count, delta)
   const { sled, cross, teeth } = makeLift(station, delta)

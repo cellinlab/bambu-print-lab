@@ -383,11 +383,32 @@ export function cabinet(root: T.Group, id: H2) {
     box(body, [9, 8, 290], [201 * s, 517, -6], new T.MeshBasicMaterial({ color: 0xe2f1ff }), 0.76)
     return led
   })
+  // A single-sided view of the chamber lining. A close camera outside
+  // the enclosure can still see in, while far walls remain behind the
+  // mechanisms as in the in-chamber footage.
+  const lining = group(body)
+  const sheet = new T.MeshStandardMaterial({ color: 0x34383b, metalness: 0.33, roughness: 0.58 })
+  for (const s of sides) {
+    const wall = new T.Mesh(new T.PlaneGeometry(496, 588), sheet)
+    wall.position.set(241 * s, 324, 0)
+    wall.rotation.y = (-s * Math.PI) / 2
+    lining.add(wall)
+  }
+  const backsheet = new T.Mesh(new T.PlaneGeometry(482, 588), sheet)
+  backsheet.position.set(0, 324, -247)
+  lining.add(backsheet)
+  const roof = new T.Mesh(new T.PlaneGeometry(482, 494), sheet)
+  roof.position.y = 617
+  roof.rotation.x = Math.PI / 2
+  lining.add(roof)
   const obstruction = [top, cap, hinge, back, ...sidesheets]
   const cutaway = new Set(['bed', 'tip', 'model', 'waste', 'cut', 'switcher', 'tower', 'paths', 'rack', 'swap', 'bank'])
   return (f: Frame, explode: number, lens: string) => {
     const inside = cutaway.has(lens) && explode === 0
     for (const obj of obstruction) obj.visible = !inside
+    lining.visible = inside
+    // Preserve the through view of both the inner gate and rear outlet.
+    backsheet.visible = lens !== 'waste'
     for (const lamp of lamps) lamp.intensity = (inside ? 32000 : 27000) * (1 - 0.7 * explode)
     hinge.rotation.y = lens === 'cabinet' ? -1.82 : 0
     damper.rotation.x = -0.47 * f.fan

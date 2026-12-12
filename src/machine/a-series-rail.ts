@@ -202,9 +202,10 @@ function railAndBelt(beam: T.Group, q: ALayout) {
   const guide = part(support, 'x-guide', '直线钢轨', '滚动滑块沿钢轨两侧的滚道平移。', [mid, 0, 9], [0, 0, 23])
   box(guide, [span, 12, 6], [0, 0, 0], rail, 0.65)
   for (const y of [-5.9, 5.9]) box(guide, [span, 1, 1.4], [0, y, 2.1], steel, 0.25)
-  const holes = q.mini ? 7 : 20
-  for (let i = 0; i < holes; i++)
-    fastener(guide, [-span / 2 + 9 + ((span - 18) * i) / (holes - 1), 0, 3], 'z', 2.9, false, 6, true)
+  // The exposed front row spans ten positions on the cantilever and
+  // eighteen plus the terminal mounting hole on the longer A2L beam.
+  const holes = q.mini ? 10 : 19
+  for (let i = 0; i < holes; i++) fastener(guide, [(i - (holes - 1) / 2) * 25, 0, 3], 'z', 2.9, false, 6, true)
   const belt = part(
     support,
     'x-belt',
@@ -242,6 +243,10 @@ function motorAndCamera(beam: T.Group, q: ALayout) {
   }
   cyl(rotor, 11, 6, [0, 0, 21], trim, 'z')
   cyl(rotor, 3, 14, [0, 0, 28], steel, 'z')
+  // Front inspection opening on the mini exposes the drive pulley.
+  cyl(rotor, 9.7, 12.2, [0, 0, 30], edge, 'z')
+  for (const z of [24, 36]) cyl(rotor, 11.38, 1.1, [0, 0, z], rail, 'z')
+  cyl(rotor, 4.4, 2.8, [0, 0, 36], steel, 'z')
   const shellGroup = part(
     motor,
     'x-motor-shell',
@@ -251,22 +256,34 @@ function motorAndCamera(beam: T.Group, q: ALayout) {
     [66, 0, 0]
   )
   const w = q.motorWidth
-  box(shellGroup, [w, 54, 51], [0, 0, 20.5], shell, 4.6)
-  box(shellGroup, [q.mini ? 42 : w, 54, 56], [q.mini ? 8 : 0, 0, -23], shell, 4.6)
-  slab(shellGroup, w - 0.5, 53.4, 1.5, 4.1, 0.45, [0, 0, 46.15], shell, false)
-  label(shellGroup, 'Bambu', [-w / 2 + 12, 17, 47.03], 17, 4.5, '#464851')
-  label(shellGroup, 'Lab', [-w / 2 + 8.5, 13.8, 47.03], 10, 4.5, '#464851')
+  for (const s of [-1, 1]) {
+    box(shellGroup, [w, 3.6, 94], [0, s * 25.2, -2], shell, 1.6)
+    box(shellGroup, [3.25, 52, 93], [s * (w / 2 - 1.63), 0, -2], shell, 1.52)
+    for (const side of [-1, 1]) cyl(shellGroup, 2.45, 36, [s * (w / 2 - 5.2), side * 21, 25], shell, 'z')
+  }
+  slab(shellGroup, w, 54, 4.1, 4.25, 1.5, [0, 0, -49], shell, false)
+  const faceplate = part(
+    shellGroup,
+    'motor-lid',
+    '电机前盖',
+    '拆下前盖后可见同步轮和线束。外侧的机型标记随盖板一起打开。',
+    [0, 0, 0],
+    [18, 0, 42]
+  )
+  slab(faceplate, w, 54, 3.6, 4.1, 1.25, [0, 0, 45.2], shell, false)
+  label(faceplate, 'Bambu', [-w / 2 + 12, 17, 47.03], 17, 4.5, '#464851')
+  label(faceplate, 'Lab', [-w / 2 + 8.5, 13.8, 47.03], 10, 4.5, '#464851')
   if (q.mini) {
-    label(shellGroup, 'A1', [9, 15, 47.1], 17, 10, '#45484d')
-    label(shellGroup, 'mini', [22, 14, 47.1], 9, 4.1, '#45484d')
+    label(faceplate, 'A1', [9, 15, 47.1], 17, 10, '#45484d')
+    label(faceplate, 'mini', [22, 14, 47.1], 9, 4.1, '#45484d')
     const inlet = group(shellGroup, [33, 9, 19])
     inlet.rotation.z = 0.2
     box(inlet, [12, 20, 15], [0, 0, 0], trim, 2.9)
     for (const z of [-3.5, 3.5]) cyl(inlet, 3.55, 2, [0, 10, z], rubber)
     fastener(inlet, [0, 1, 7.5], 'z', 2.4)
-  } else label(shellGroup, 'A2L', [-3, 7, 47.1], 32, 10, '#444750')
-  label(shellGroup, 'Caution', [-w / 2 + 9, -18, 47.1], 10, 2.3)
-  label(shellGroup, 'Keep Hands Clear', [-w / 2 + 14.8, -20.4, 47.1], 22, 2.3)
+  } else label(faceplate, 'A2L', [-3, 7, 47.1], 32, 10, '#444750')
+  label(faceplate, 'Caution', [-w / 2 + 9, -18, 47.1], 10, 2.3)
+  label(faceplate, 'Keep Hands Clear', [-w / 2 + 14.8, -20.4, 47.1], 22, 2.3)
   vents(shellGroup, [q.mini ? 7 : 0, 27.14, -22], 8, 10, 3.6).rotation.x = -Math.PI / 2
   // At full cut the tip of the lever sits exactly 30 mm right of nozzle centre.
   const stop = part(

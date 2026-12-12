@@ -2,6 +2,7 @@ import * as T from 'three'
 import { box, cyl, fastener, group, label, mat, part, tube } from './kit'
 import {
   canvas,
+  contour,
   driveLoop,
   edge,
   frame,
@@ -15,6 +16,7 @@ import {
   trim,
   vents,
 } from './chassis-detail'
+import { electronics } from './a-series-electronics'
 import type { ALayout } from './a-series-layout'
 
 function screen(base: T.Group, q: ALayout) {
@@ -123,32 +125,6 @@ function screen(base: T.Group, q: ALayout) {
   return draw
 }
 
-function electronics(base: T.Group, q: ALayout) {
-  const x = q.mini ? 108 : 94
-  const board = part(base, 'control', '主控板', '板件与连接器示意，背面接口随底座拆出。', [x, 18, -66], [0, -48, 18])
-  const w = q.mini ? 67 : 111
-  box(board, [w, 1.8, 118], [0, 0, 0], mat(0x28544b, 0.18, 0.45), 0.65)
-  for (const s of [-1, 1]) for (const r of [-1, 1]) fastener(board, [s * (w / 2 - 5), 1, r * 54], 'y', 2.15)
-  for (const z of [-35, -4, 27]) {
-    box(board, [22, 3, 22], [3, 2.3, z], edge, 0.6)
-    for (const s of [-1, 1])
-      for (let i = -7; i <= 7; i++) box(board, [4, 1, 0.5], [3 + s * 12, 1.3, z + i * 1.2], steel)
-    for (const j of [-1, 1]) box(board, [8, 6, 13], [j * (w / 2 - 6), 4, z], shell, 0.9)
-  }
-  if (!q.mini) {
-    const power = part(
-      base,
-      'power',
-      '电源模组',
-      '交流输入端与散热格栅朝向机背。结构为示意。',
-      [-121, 26, -118],
-      [-49, -61, -15]
-    )
-    box(power, [96, 37, 189], [0, 0, 0], steel, 3)
-    vents(power, [0, 18.6, 0], 20, 35, 4.1).rotation.x = -Math.PI / 2
-  }
-}
-
 function ioAndPower(base: T.Group, q: ALayout) {
   const side = q.mini
   const io = part(
@@ -225,12 +201,29 @@ function platform(base: T.Group, q: ALayout) {
   if (q.mini) {
     // Stepped plan with a narrow belt tunnel, cross-web, and the deeper
     // electronics housing. The front of the latter is raked for its screen.
-    slab(base, 82, 315, 49, 8, 2, [0, 26.5, 0], shell)
-    slab(base, 80, 313, 3, 7, 1, [0, 2, 0], edge)
-    slab(base, 55, 230, 41, 6, 1.7, [61, 25, -11], shell)
-    slab(base, 56, 228, 3, 6, 1, [61, 4, -11], trim)
-    slab(base, 74, 267, 49, 7, 2, [121, 26.5, -24], shell)
-    slab(base, 74, 309, 3, 6, 1, [121, 2.5, -0.5], edge)
+    slab(base, 82, 315, 5, 8, 2, [0, 48.5, 0], shell)
+    slab(base, 55, 230, 4, 6, 1.7, [61, 43, -11], shell)
+    slab(base, 74, 267, 5, 7, 2, [121, 48.5, -24], shell)
+    // The inspection lid can now reveal the actual volume under the bed.
+    slab(base, 8, 314.6, 44, 3.9, 1.35, [-37, 25.5, 0], shell)
+    slab(base, 7, 266, 44, 3.4, 1.35, [154.5, 25.5, -24], shell)
+    for (const s of [-1, 1]) {
+      slab(base, 81, 9, 44, 4.45, 1.42, [0, 25.5, s * 153], shell)
+      slab(base, 54, 6.7, 38, 3.32, 0.87, [61, 23.5, -11 + s * 111], shell)
+    }
+    slab(base, 71, 8, 44, 3, 1.3, [121, 25.5, -153], shell)
+    for (const x of [38, 87]) {
+      box(base, [5, 10, 235], [x, 41.5, -9], shell, 1.6)
+      box(base, [6, 44, 38], [x, 25.5, -134], shell, 2)
+      box(base, [6, 44, x === 38 ? 53 : 8], [x, 25.5, x === 38 ? 126 : 104], shell, 1.9)
+    }
+    for (const dx of [-1, 1])
+      for (const dz of [-1, 1]) {
+        const x = dx < 0 ? 13 : 116
+        const z = dz < 0 ? -66 : 99
+        cyl(base, 3.4, 37, [x, 24, z], shell)
+        cyl(base, 1.3, 37.2, [x, 24, z], rubber)
+      }
     const wedge = new T.Shape()
     wedge.moveTo(103, 4)
     wedge.lineTo(154, 4)
@@ -247,15 +240,22 @@ function platform(base: T.Group, q: ALayout) {
     slab(base, 29, 286, 11, 5, 1.55, [0, 55.5, 2], shell)
     for (const x of [-26, 134]) for (const z of [-117, 93]) cyl(base, 10, 4, [x, 2, z], rubber)
   } else {
-    slab(base, 350, 478, 16, 17, 3, [0, 13, -2], edge)
-    slab(base, 380, q.front - q.rear, 46, 15, 4, [0, 41, (q.front + q.rear) / 2], shell)
+    const mid = (q.front + q.rear) / 2
+    const span = q.front - q.rear
+    slab(base, 380, span, 8.2, 15, 3.7, [0, 59.9, mid], shell)
+    slab(base, 380, span, 42, 15, 1.3, [0, 37, mid], shell, true, [contour(367, span - 13, 11)])
+    slab(base, 351, 478, 10, 17, 1.7, [0, 13, -1], trim, true, [contour(335, 462, 9)])
+    for (const x of [-73, 0, 73]) {
+      box(base, [2.4, 16, 427], [x, 49, -4], shell)
+      for (const z of [-151, -32, 73, 137]) {
+        cyl(base, 3.6, 19, [x, 47, z], shell)
+        cyl(base, 1.3, 19.3, [x, 47, z], shade)
+      }
+    }
+    for (const z of [-32, 73, 137]) box(base, [146, 17, 2.4], [0, 49, z], shell)
     for (const s of [-1, 1]) {
       const port = vents(base, [190.2 * s, 41, 161 * s], 23, 8, 3.6)
       port.rotation.y = (s * Math.PI) / 2
-      for (const z of [-197, 210]) {
-        cyl(base, 14, 5, [154 * s, 2.5, z], rubber)
-        cyl(base, 15, 5, [154 * s, 6, z], trim)
-      }
     }
     const lid = part(base, 'y-cover', 'Y 轴上盖', '双导轨间的可拆面板。取下后可检查同步带。', [0, 63, -1], [0, 66, 115])
     slab(lid, 151, 462, 3.7, 4, 0.7, [0, 0, 0], mat(0xe8eaed))

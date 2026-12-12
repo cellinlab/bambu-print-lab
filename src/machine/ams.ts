@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { box, cyl, group, label, mat, part, screw, tube } from './kit'
+import { guide } from './a-series-feeding'
 import { flex, spur } from './head'
 import type { Frame } from '../sim/motion'
 
@@ -240,8 +241,10 @@ function reel(assembly: THREE.Group, sign: number, i: number, flange: THREE.Mate
     [135 * sign, 0, 0],
   )
   const rotor = group(roll)
+  rotor.name = 'ams-reel-' + i
   const tint = new THREE.MeshStandardMaterial({ color: 0x64c99a, roughness: 0.47, metalness: 0.04 })
   const reelBody = new THREE.Mesh(wind, tint)
+  reelBody.userData.dynamic = true
   reelBody.castShadow = reelBody.receiveShadow = true
   rotor.add(reelBody)
   // Central bobbin has a real bore so the three gripper arms stay visible when removed.
@@ -297,6 +300,7 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
   )
   const rollers = [-1, 1].map((s) => {
     const roller = group(drive, [s * 7.9, 0, 0])
+    roller.name = 'ams-roller-' + i + (s < 0 ? '-left' : '-right')
     cyl(roller, 6.75, 6.4, [0, 0, 0], steel, 'z', 28)
     for (let k = 0; k < 20; k++) {
       const a = (k * tau) / 20
@@ -345,6 +349,10 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
     [0, 22, 0],
   )
   cyl(cap, 15.7, 2.9, [0, 0, 0], '#686a70')
+  for (const angle of [0, tau / 3, (2 * tau) / 3]) {
+    const notch = box(cap, [1.9, 0.5, 2.46], [14.65 * Math.sin(angle), 1.26, 14.65 * Math.cos(angle)], graphite, 0.21)
+    notch.rotation.y = angle
+  }
   label(cap, i.toString(), [0, 1.6, 0], 15, 17, '#c5c5c8').rotation.x = -Math.PI / 2
   const led = new THREE.MeshStandardMaterial({ color: 0xe6e8e8, emissive: 0xffffff })
   cyl(cap, 2.45, 0.7, [0, 1.6, 11 * front], led, 'y', 3).rotation.y = front > 0 ? 0 : Math.PI
@@ -376,120 +384,9 @@ function feeder(axis: THREE.Group, i: number, x: number, z: number, motorZ: numb
     steel,
   )
   const outlet = group(shellPart, [0, 123, 0])
-  return { outlet, led, rollers, disk }
-}
-
-/** Fit each flexible guide to its approximate free length. The tangent at
- * the intake and vertical departure at the head are held fixed. */
-function guide(ams: THREE.Group, inlet: THREE.Object3D, outlet: THREE.Object3D, i: number, target = i <= 2 ? 737 : 825) {
-  const carrier = part(
-    ams,
-    'ams-tube-' + i,
-    'PTFE 导管 ' + i,
-    '独立通道连接送料器和工具头。弯曲轨迹根据两端位置及管长近似求解。',
-    [0, 0, 0],
-    [0, 0, 0],
-  )
-  const tint = new THREE.MeshStandardMaterial({ color: 0xd2d3d6, roughness: 0.34, metalness: 0.07 })
-  const ptfe = new THREE.MeshStandardMaterial({
-    color: 0xd6dade,
-    roughness: 0.38,
-    metalness: 0.04,
-    transparent: true,
-    opacity: 0.53,
-    depthWrite: false,
-  })
-  const line = flex(carrier, 2.1, ptfe, 60)
-  const core = flex(carrier, 0.875, tint, 60)
-  const ca = new THREE.Vector3(),
-    cb = new THREE.Vector3(),
-    cc = new THREE.Vector3()
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.87, 9, 6), tint)
-  tip.userData.dynamic = true
-  carrier.add(tip)
-  const a = new THREE.Vector3(),
-    b = new THREE.Vector3(),
-    c = new THREE.Vector3(),
-    d = new THREE.Vector3()
-  const previousA = new THREE.Vector3(),
-    previousD = new THREE.Vector3()
-  const direction = new THREE.Vector3(),
-    p = new THREE.Vector3(),
-    q = new THREE.Vector3()
-  const clip = i === 2 ? group(carrier) : null
-  if (clip) {
-    cyl(clip, 9.4, 7, [0, 0, 0], stem, 'y')
-    cyl(clip, 9.7, 1.1, [0, 0, 0], graphite, 'y')
-  }
-  const up = new THREE.Vector3(0, 1, 0)
-  const frost = new THREE.Color(0xced0d4)
-  const yaw = new THREE.Quaternion()
-  let lastGap = -1
-  function positionCore(gap: number) {
-    // Trim only the hub end via de Casteljau subdivision. The remaining
-    // strand follows the same cubic as the outer PTFE sleeve during retraction.
-    let t = gap / (3 * a.distanceTo(b))
-    if (gap > 0) for (let j = 0; j < 3; j++) t *= gap / line.bezier.getPoint(t, p).distanceTo(a)
-    cc.lerpVectors(c, d, t)
-    cb.lerpVectors(b, c, t).lerp(cc, t)
-    line.bezier.getPoint(t, ca)
-    core.set(ca, cb, cc, d)
-    tip.position.copy(ca)
-    lastGap = gap
-  }
-  function update(color: string, explode: number, gap: number) {
-    tint.color.set(color)
-    ptfe.color.copy(tint.color).lerp(frost, 0.59)
-    carrier.worldToLocal(inlet.getWorldPosition(a))
-    carrier.worldToLocal(outlet.getWorldPosition(d))
-    if (previousA.distanceToSquared(a) + previousD.distanceToSquared(d) < 1e-5) {
-      if (gap !== lastGap) positionCore(gap)
-      return
-    }
-    previousA.copy(a)
-    previousD.copy(d)
-    direction.set(0, 1, 0).transformDirection(outlet.matrixWorld)
-    // Limit side deflection after leaving the tilted feeder housing.
-    direction.x *= 0.32
-    direction.z *= 0.48
-    direction.normalize()
-    carrier.getWorldQuaternion(yaw).invert()
-    direction.applyQuaternion(yaw)
-    const curve = line.bezier
-    curve.v0.copy(a)
-    curve.v3.copy(d)
-    let lo = 166,
-      hi = 609
-    for (let j = 0; j < 10; j++) {
-      const h = (lo + hi) * 0.5
-      b.copy(a)
-      b.y += h
-      c.copy(d).addScaledVector(direction, h)
-      const spread = (i - 2.5) * 18
-      c.y += spread
-      curve.v1.copy(b)
-      curve.v2.copy(c)
-      let length = 0
-      p.copy(a)
-      for (let k = 1; k <= 10; k++) {
-        curve.getPoint(k / 10, q)
-        length += p.distanceTo(q)
-        p.copy(q)
-      }
-      if (length < target + 80 * explode) lo = h
-      else hi = h
-    }
-    line.set(a, b, c, d)
-    positionCore(gap)
-    if (clip) {
-      curve.getPoint(0.095, clip.position)
-      clip.position.y -= 1.5
-      clip.position.x += 3
-      curve.getTangent(0.095, p)
-      clip.quaternion.setFromUnitVectors(up, p)
-    }
-  }
-  return update
+  const tail = cyl(shellPart, 0.875, 56, [0, 95, 0], new THREE.MeshStandardMaterial(), 'y', 12)
+  tail.userData.dynamic = true
+  return { outlet, led, rollers, disk, tail }
 }
 
 function busCable(root: THREE.Group, ams: THREE.Group) {
@@ -569,21 +466,32 @@ export function createAMS(
     const { rotor, tint, reelBody } = reel(assembly, side, i, flange, wind)
     const x = side * (front > 0 ? 37 : 71),
       z = front * 28
-    const { outlet, led, rollers, disk } = feeder(axis, i, x, z, -front * 10)
+    const { outlet, led, rollers, disk, tail } = feeder(axis, i, x, z, -front * 10)
     const pipe = guide(ams, port, outlet, i, fit?.tubes[k < 2 ? 0 : 1])
     const strand = flex(axis, 0.875, tint, 12)
     const a = new THREE.Vector3(),
       b = new THREE.Vector3(),
       c = new THREE.Vector3(),
       d = new THREE.Vector3()
-    function update(length: number, active: boolean, color: string, explode: number, gap: number, time: number) {
+    function update(length: number, active: boolean, color: string, explode: number, gap: number, time: number, remaining = Infinity) {
       // A volume balance gives roll radius; integrating 1/r against length
       // keeps angle deterministic while scrubbing forwards and backwards.
-      const r = Math.sqrt(Math.max(36 * 36, 87 * 87 - (length * 0.875 ** 2) / (61.25 * 0.86)))
-      const turn = front * ((length * 2) / (87 + r))
+      const inFeeder = (fit?.tubes[k < 2 ? 0 : 1] ?? 737) + 97.2
+      const onReel = Math.max(0, remaining - inFeeder - 164)
+      const backup = Number.isFinite(remaining)
+      const ratio = 0.875 ** 2 / (61.25 * 0.86)
+      const r = backup ? Math.sqrt(36 ** 2 + onReel * ratio) : Math.sqrt(Math.max(36 ** 2, 87 ** 2 - length * ratio))
+      const turn = front * (backup ? (-2 * onReel) / (36 + r) : (length * 2) / (87 + r))
+      rotor.visible = onReel > 0 || explode > 0
+      reelBody.visible = onReel > 0
+      tail.scale.y = THREE.MathUtils.clamp((remaining - inFeeder) / 56, 0, 1)
+      tail.position.y = 123 - 28 * tail.scale.y
+      tail.visible = tail.scale.y > 0
+      if (remaining < inFeeder + 28) length -= inFeeder + 28 - remaining
       rotor.rotation.x = holder.rotation.x = turn
       reelBody.scale.set(1, r / 87, r / 87)
       tint.color.set(color)
+      ;(tail.material as THREE.MeshStandardMaterial).color.copy(tint.color)
       rollers[0].rotation.z = length / 7
       rollers[1].rotation.z = -length / 7 + Math.PI / 18
       disk.rotation.y = length / 7
@@ -593,9 +501,14 @@ export function createAMS(
       d.set(x, 68, z)
       b.copy(a).setY(24)
       c.copy(d).setY(50)
-      strand.mesh.geometry.setDrawRange(0, explode < 0.015 ? Infinity : 0)
-      if (explode < 0.015) strand.set(a, b, c, d)
-      pipe(color, explode, gap)
+      // Once the reel runs out, the last exposed length still feeds into
+      // the roller housing. Trim from the reel end before emptying the pipe.
+      const free = THREE.MathUtils.clamp((remaining - inFeeder - 56) / 108, 0, 1)
+      strand.mesh.visible = free > 0
+      const sides = 9
+      strand.mesh.geometry.setDrawRange(Math.floor((1 - free) * 12) * sides * 6, explode < 0.015 ? Infinity : 0)
+      if (explode < 0.015 && free > 0) strand.set(a, b, c, d)
+      pipe(color, explode, gap, remaining)
     }
     return update
   })
@@ -605,25 +518,20 @@ export function createAMS(
     slot: number,
     colors: string[],
     explode: number,
-    frame?: Pick<Frame, 'phase' | 'ratio' | 'detached'>,
+    frame?: Pick<Frame, 'phase' | 'ratio' | 'detached'> & { tail?: Frame['tail'] },
   ) {
     moveCable()
     const gap =
-      frame?.phase === 'load'
-        ? 36 * (1 - frame.ratio)
-        : frame?.phase === 'unload'
-          ? 36 * frame.ratio
-          : frame?.detached
-            ? 36
-            : 0
+      frame?.phase === 'load' ? 1 - frame.ratio : frame?.phase === 'unload' ? frame.ratio : frame?.detached ? 1 : 0
     channels.forEach((channel, k) =>
       channel(
         lengths[k] ?? 0,
         slot === k && (frame?.phase === 'load' || frame?.phase === 'unload'),
         colors[k] ?? '#efeff0',
         explode,
-        k === slot ? gap : 36,
+        k === slot ? gap : 1,
         _time,
+        frame?.tail?.slot === k ? frame.tail.remaining : Infinity,
       ),
     )
   }

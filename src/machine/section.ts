@@ -167,14 +167,16 @@ export function createSection(scene: T.Scene) {
     blade.position.x = 11 - 4.8 * (frame?.cut ?? 0)
     const gap =
       frame?.phase === 'unload' ? frame.ratio : frame?.phase === 'load' ? 1 - frame.ratio : frame?.detached ? 1 : 0
-    const bottom = 48 + gap * 36
-    solid.scale.y = 84 - bottom
-    solid.position.y = (bottom + 84) / 2
+    const bottom = 48 + Math.min(gap * 104, 36)
+    const top = frame?.tail?.slot === slot ? Math.min(84, 48 + frame.tail.remaining) : 84
+    solid.scale.y = Math.max(0, top - bottom)
+    solid.visible = top > bottom
+    solid.position.y = (bottom + top) / 2
     incoming.color.set(colors[slot])
     liquid.roughness = 0.35
     markers.forEach((marker, k) => {
       marker.position.y = 84 - 6 * k - (length % 6)
-      marker.visible = marker.position.y > bottom + 0.3
+      marker.visible = marker.position.y > bottom + 0.3 && marker.position.y <= top
     })
     heat.emissiveIntensity = T.MathUtils.smoothstep(frame?.nozzle ?? 22, 110, 245) * 0.35
     core.color.copy(incoming.color)

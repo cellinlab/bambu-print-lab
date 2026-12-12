@@ -120,3 +120,36 @@ test('four-colour demos preserve the small details and generate valid single-spo
     assert.ok(Number.isFinite(job.duration))
   }
 })
+
+for (const id of ['gauge', 'six-tray']) {
+  test(id + ' is a continuous single-stock job within the path budget at all layer heights', () => {
+    const m = demo(id)
+    const [w, d, height] = m.size
+    for (const h of [0.08, 0.12, 0.2, 0.28, 0.32]) {
+      const layers = m.slice(h)
+      assert.equal(layers.length, Math.ceil(height / h))
+      let count = 0
+      for (const row of layers) {
+        assert.ok(row.length > 0)
+        for (const path of row) {
+          assert.equal(path.slot, m.slots[0])
+          assert.ok(path.points.length >= 2)
+          count += path.points.length - 1
+          for (const [x, y] of path.points) {
+            assert.ok(Math.abs(x) <= w / 2 && Math.abs(y) <= d / 2)
+          }
+        }
+      }
+      assert.ok(count < 220000)
+      if (h === 0.2) {
+        const job = plan(layers, h, undefined, { id, machine: 'x1e' })
+        assert.equal(job.changes, 0)
+        assert.equal(job.towerVolume, 0)
+        if (id === 'six-tray') {
+          assert.equal(job.layers.length, 40)
+          assert.ok(job.observations.wall!.some((p) => p.layer === 31))
+        }
+      }
+    }
+  })
+}

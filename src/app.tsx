@@ -27,9 +27,10 @@ import {
 import { createStudio, views, type View, type Studio } from './studio'
 import type { PrintModel } from './sim/models'
 import { profile, supportSlot, isMachine, tpu } from './sim/profiles'
+import { refillColors } from './sim/refill'
 import { library } from './sim/library'
 import { cycles } from './sim/cycles'
-import { witnessColors } from './sim/witness'
+import { witnessColors as h3WitnessColors, p3WitnessColors } from './sim/witness'
 import { MachinePicker, CycleBar, SupportInfo, roll, clockText as timecode } from './fleet'
 import {
   colorSet,
@@ -54,6 +55,15 @@ const id = params.get('machine')
 const machine = isMachine(id) ? id : 'a1'
 const cfg = profile(machine)
 const { h3, ams: amsName, name: title } = cfg
+const witnessColors = cfg.p3 ? p3WitnessColors : h3WitnessColors
+const preset = (id: string) =>
+  id === 'refill'
+    ? refillColors
+    : id === 'handoff'
+    ? witnessColors
+    : id === 'six-tray'
+    ? defaults.map((c, i) => (i === 3 ? '#202124' : c))
+    : undefined
 const models = library(machine)
 const first = models.find((m) => m.id === params.get('model')) ?? models[0]
 const defaults = (cfg.channels > 4 ? h3Colors : colorSet).slice(0, cfg.channels)
@@ -61,7 +71,8 @@ document.title = title + ' Print Lab · 拓竹 ' + title + ' 打印仿真'
 const viewName = (v: View) =>
   v === 'ams' ? amsName : v === 'rack' && cfg.p3 ? '七头挂架' : v === 'waste' && cfg.core ? '清料槽' : views[v]
 const lenses = (Object.keys(views) as View[]).filter((v) => {
-  if (v === 'witness' || v === 'loader') return h3
+  if (v === 'witness') return cfg.swap
+  if (v === 'loader') return h3
   if (v === 'rack' || v === 'swap') return cfg.swap
   if (['scraper', 'tray', 'section'].includes(v)) return cfg.a
   if (v === 'cut' || v === 'waste') return !cfg.swap
@@ -73,7 +84,13 @@ const lenses = (Object.keys(views) as View[]).filter((v) => {
 type Meta = Omit<PrintModel, 'slice'>
 type Menu = 'fleet' | 'views' | 'models' | 'help' | 'layers' | 'steps' | 'process' | number | null
 type Options = PrintSettings & { model: Meta; height: number; file?: File; mono?: number }
-const initial: Options = { machine, model: first, height: 0.2 }
+const initial: Options = {
+  machine,
+  model: first,
+  height: 0.2,
+  tower: params.get('tower') !== 'off',
+  skipSparse: params.get('tower') === 'compact',
+}
 const speeds = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600]
 const sizeText = (m: Meta) => m.size.map((n) => +n.toFixed(1)).join(' × ') + ' mm'
 const fill = (v: number) => ({ '--fill': 100 * v + '%' } as CSSProperties)
@@ -100,7 +117,7 @@ function App() {
     [playing, setPlaying] = useState(false)
   const [thumb, setThumb] = useState(''),
     [spools, setSpools] = useState<string[]>([]),
-    [colors, setColors] = useState(first.id === 'handoff' ? witnessColors : defaults),
+    [colors, setColors] = useState(preset(first.id) ?? defaults),
     [showSupport, setShowSupport] = useState(true)
   const launch = useRef(Number(params.get('cycle')))
   const savedColors = useRef(defaults)
@@ -175,7 +192,7 @@ function App() {
     const t = Math.max(0.001, c.time - roll)
     clock.current.t = t
     setFrame(app.seek(t))
-    const lens = h3 ? 'witness' : 'follow'
+    const lens = h3 || (cfg.p3 && (pending ?? opt).model.id === 'handoff') ? 'witness' : 'follow'
     setView(lens)
     app.setView(lens, false)
     setMenu(null)
@@ -206,11 +223,14 @@ function App() {
     load({ ...next })
   }
   function recolor(i: number, color: string) {
-    const next = colors.map((s, j) => (i === j ? color : s))
+    const pair = opt.model.id === 'refill' && (i === 1 || i === 3)
+    const next = colors.map((s, j) => (i === j || (pair && (j === 1 || j === 3)) ? color : s))
     setColors(next)
     stage.current?.paint(next)
     if (stage.current) {
-      setSpools(spools.map((src, k) => (i === k ? stage.current!.thumbnail(i) : src)))
+      setSpools(
+        spools.map((src, k) => (colors[k] !== next[k] ? stage.current!.thumbnail(pair && k === 1 ? 3 : k) : src))
+      )
       setThumb(stage.current.thumbnail())
     }
   }
@@ -270,18 +290,14 @@ function App() {
       currentJob.current = data.job
       clock.current.t = 0
       const match = data.meta.id === 'handoff'
+      const prior = preset(opt.model.id)
       const paint =
-        match && opt.model.id !== 'handoff'
-          ? witnessColors
-          : !match && opt.model.id === 'handoff'
-          ? savedColors.current
-          : colors
-      if (!match) savedColors.current = paint
-      else if (opt.model.id !== 'handoff') savedColors.current = colors
+        data.meta.id === opt.model.id ? colors : preset(data.meta.id) ?? (prior ? savedColors.current : colors)
+      if (!prior) savedColors.current = colors
       app.paint(paint)
       setColors(paint)
       setShowSupport(true)
-      app.setJob(data.job, data.meta.size)
+      app.setJob(data.job, data.meta.size, data.meta.center)
       if (!spools.length || paint !== colors) setSpools(defaults.map((_, i) => app.thumbnail(i)))
       setThumb(app.thumbnail())
       setOpt({ ...pending, model: data.meta })
@@ -333,7 +349,7 @@ function App() {
   const time = frame?.time ?? 0,
     layer = frame?.layer ?? 0,
     progress = job ? time / job.duration : 0
-  const multi = opt.model.slots.length > 1 && opt.mono === undefined
+  const multi = opt.model.id !== 'refill' && opt.model.slots.length > 1 && opt.mono === undefined
   const filename = opt.model.id === 'benchy' ? '3D Benchy' : opt.model.name
   const status = pending
     ? '切片中'
@@ -624,7 +640,11 @@ function App() {
                             <strong>{m.name}</strong>
                             <small>{m.description}</small>
                           </div>
-                          {m.id === opt.model.id ? <Check /> : <span>{m.slots.length === 1 ? '单色' : '多色'}</span>}
+                          {m.id === opt.model.id ? (
+                            <Check />
+                          ) : (
+                            <span>{m.id === 'refill' ? '续料' : m.slots.length === 1 ? '单色' : '多色'}</span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -671,6 +691,9 @@ function App() {
                       if (view !== 'model' && view !== 'paths') go('model')
                     }}
                   />
+                )}
+                {job?.refill && (
+                  <small className="stl-note">2 号与 4 号同色联动。尾料排尽后自动续打，时长为估算。</small>
                 )}
                 {opt.model.id === 'stl' && <small className="stl-note">{opt.model.description}</small>}
               </section>
@@ -751,7 +774,7 @@ function App() {
           {menu === 'fleet' ? (
             <MachinePicker machine={machine} model={opt.model.id} />
           ) : menu === 'process' ? (
-            <Process settings={opt} multi={multi} save={(s) => refresh({ ...opt, ...s })} />
+            <Process settings={opt} multi={multi} refill={!!job?.refill} save={(s) => refresh({ ...opt, ...s })} />
           ) : menu === 'help' ? (
             <Help cfg={cfg} />
           ) : menu === 'layers' ? (
@@ -761,7 +784,7 @@ function App() {
           ) : (
             <SpoolDialog
               {...{ cfg, job, frame, number, colors, recolor }}
-              defaults={opt.model.id === 'handoff' ? witnessColors : defaults}
+              defaults={preset(opt.model.id) ?? defaults}
               onMono={(mono) => refresh({ ...opt, mono })}
               preload={opt.preload}
             />

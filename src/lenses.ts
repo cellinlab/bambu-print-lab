@@ -60,14 +60,18 @@ export function distancesFor(
     waste: [[wasteX - 6, Z - 3, 0], [-1, 0.13, 0.36], 23, 43],
     scraper: [[wasteX - 9, Z - 3, -14], [-0.17, 1, 0.25], 66, 64],
     witness: [[46, 422.9, 110], [-284, 202.7, -242], 334.75, (334.75 * 852) / 480],
-    switcher: [[cfg.toggler[0], Z + 22, -cfg.toggler[1]], [-0.21, -0.13, 1], 107, 134],
+    switcher: [[machine === 'x2d' ? 33 : cfg.toggler[0], Z + 22, -cfg.toggler[1]], [-0.21, -0.13, 1], 107, 134],
     bank: [[177, Z - 3, 0], [-1, 0.18, 0.36], 176, 267],
     rack: [[0, 439, 137], [-0.79, 0.48, -1], 238, 449],
     swap: [[f?.x ?? 0, 433, 183], [(f?.x ?? 0) < 0 ? 0.62 : -0.62, -0.16, 1], 146, 168],
     cabinet: [[0, 309, 0], [-0.05, 0.08, 1], 600, 664],
     loader: [[0, 908, 0], [0.015, 1, 0.22], 212, 460],
     tower: [
-      [station[0], bedHeight + (f?.layer ?? 0) * (job?.height ?? 0.2) * 0.74, Y - station[1]],
+      [
+        station[0],
+        bedHeight + Math.min(f?.z ?? Infinity, (f?.layer ?? 0) * (job?.height ?? 0.2)) * 0.74,
+        Y - station[1],
+      ],
       [-0.14, 0.15, 1],
       Math.max(40, (Z - bedHeight) * 1.4),
       60,
@@ -90,6 +94,7 @@ export function distancesFor(
     presets.printer = [[0, 312, 0], [-0.34, 0.18, 1], 641, 679]
     presets.bed = [[0, bedHeight, 0], [0, 1, 0.003], 340, 340]
     presets.rack = [[0, 394, 137], [-0.79, 0.48, -1], 205, 380]
+    presets.witness = [[-37, 432, 43], [-304, 213, -20], 224, 398]
     presets.swap[0][1] -= 45
     presets.cabinet = [[0, 280, 0], [-0.05, 0.08, 1], 562, 614]
     presets.ams = [[0, 781, -5], [0.25, 1.55, 1], 630, 620]

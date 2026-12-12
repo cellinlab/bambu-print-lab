@@ -4,7 +4,21 @@ import { box, group, part, cyl, label, fastener } from './kit'
 import { joinPlastics } from './h3-ams-parts'
 import { flex } from './head'
 import { chainPath, links } from './h3-chain'
-import { coat, ink, black, carbon, gray, steel, alloy, wire, sides, coreSlot, type Layout } from './core-series-layout'
+import {
+  coat,
+  ink,
+  black,
+  carbon,
+  gray,
+  steel,
+  alloy,
+  wire,
+  yellow,
+  sides,
+  coreSlot,
+  type Layout,
+} from './core-series-layout'
+import { feedFraction, movingStock } from './core-series-feed'
 
 export function bridge(parent: T.Group, l: Layout) {
   const base = part(
@@ -135,8 +149,8 @@ function wiring(parent: T.Group, l: Layout) {
     box(ref, [1, 1.4, 7.4], [0.5, s * 4.7, 0], coat)
     box(ref, [0.56, 8.5, 1.2], [0.5, 0, s * 3.15], gray)
   }
-  box(ref, [1.05, 3.5, 3.5], [0.5, 0, 0], ink)
-  joinPlastics(ref, new Set([coat, gray, ink]))
+  box(ref, [1.05, 3.5, 3.5], [0.5, 0, 0], l.second ? yellow : ink)
+  joinPlastics(ref, new Set([coat, gray, ink, yellow]))
   const source = ref.children[0] as T.Mesh
   const chain = new T.InstancedMesh(source.geometry, source.material, links)
   chain.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -150,6 +164,7 @@ function wiring(parent: T.Group, l: Layout) {
   const centre = Array.from({ length: links + 1 }, () => new T.Vector3())
   const tip = group(carrier)
   cyl(tip, 4, 9, [0, -4, 0], black)
+  if (l.second) cyl(tip, 2.1, 7, [0, -8.5, 0], yellow)
   const a = new T.Vector3(),
     b = a.clone(),
     axis = a.clone(),
@@ -365,6 +380,7 @@ export function feedHarness(parent: T.Group, l: Layout) {
     )
     const stock = new T.MeshStandardMaterial({ color: '#f0efe8' })
     const core = flex(tube, 0.875, stock, samples)
+    const advance = movingStock(core.mesh, !!i, 3, true)
     const draw = l.open ? undefined : attachGuide(l, i, tube, shell, core)
     return (x: number, z: number, f: Frame, colors: string[], chain?: T.Vector3[]) => {
       d.set(x + (l.dual ? (i ? 9 : -9) : 0), l.bedY + 92, z - 4)
@@ -374,7 +390,7 @@ export function feedHarness(parent: T.Group, l: Layout) {
       if (chain && draw) draw(a, d, chain)
       else for (const route of [shell, core]) route.set(a, b, c, d)
       const loaded = coreSlot(f, l, i)
-      core.mesh.visible = loaded >= 0
+      advance(feedFraction(f, loaded))
       stock.color.set(colors[loaded] ?? '#f3f1e9')
     }
   })
