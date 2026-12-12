@@ -12,8 +12,8 @@
 准备 Node.js 22 或 24，以及开启硬件加速、支持 WebGL 2 的浏览器。无需打印机、拓竹账号或 API 密钥。
 
 ```sh
-git clone https://github.com/cellinlab/print-lab.git
-cd print-lab
+git clone https://github.com/cellinlab/bambu-print-lab.git
+cd bambu-print-lab
 npm ci
 npm run dev -- --port 5191
 ```
@@ -51,7 +51,7 @@ npm run preview
 
 构建结果在 `dist/`，通过 HTTP 服务预览。装有 Chrome 时可运行 `npm run test:all`，包含 14 款机型的浏览器测试。
 
-如果你发现某个动作和实机不一样，欢迎[提一个 Issue](https://github.com/cellinlab/print-lab/issues)，写上机型、样件和层号或切换序号。有对照视频的话，附上链接和时间点就更好了。
+如果你发现某个动作和实机不一样，欢迎[提一个 Issue](https://github.com/cellinlab/bambu-print-lab/issues)，写上机型、样件和层号或切换序号。有对照视频的话，附上链接和时间点就更好了。
 
 ## 造物矩阵 · 给 GitHub 朋友的礼物
 

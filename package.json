@@ -1,11 +1,11 @@
 {
-  "name": "print-lab",
+  "name": "bambu-print-lab",
   "version": "0.1.0",
   "license": "MIT",
   "description": "Explore 14 Bambu Lab 3D printers in a browser. Inspect exploded views, trace filament paths and replay tool changes layer by layer.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cellinlab/print-lab.git"
+    "url": "git+https://github.com/cellinlab/bambu-print-lab.git"
   },
   "private": true,
   "type": "module",

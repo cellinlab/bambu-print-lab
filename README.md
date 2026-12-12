@@ -12,8 +12,8 @@ Watch a 3D printer change color from inside the chamber. Print Lab lets you foll
 Use Node.js 22 or 24 and a browser with WebGL 2 and hardware acceleration. No printer, account or API key is required.
 
 ```sh
-git clone https://github.com/cellinlab/print-lab.git
-cd print-lab
+git clone https://github.com/cellinlab/bambu-print-lab.git
+cd bambu-print-lab
 npm ci
 npm run dev -- --port 5191
 ```
@@ -51,7 +51,7 @@ npm run preview
 
 The production build writes static files to `dist/`. Use an HTTP server to preview them. Run `npm run test:all` with Chrome installed to include browser tests across all 14 machines.
 
-To report a motion mismatch, [open an issue](https://github.com/cellinlab/print-lab/issues) with the machine, model, layer or change number and a timestamped reference if available.
+To report a motion mismatch, [open an issue](https://github.com/cellinlab/bambu-print-lab/issues) with the machine, model, layer or change number and a timestamped reference if available.
 
 ## 造物矩阵 · 给 GitHub 朋友的礼物
 
